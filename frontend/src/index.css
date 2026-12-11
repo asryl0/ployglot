@@ -1,0 +1,71 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --cp-bg: #0F1115;
+  --cp-editor: #121212;
+  --cp-panel: #181B20;
+  --cp-border: #262A33;
+  --cp-text: #F3F4F6;
+  --cp-muted: #9CA3AF;
+  --cp-emerald: #10B981;
+  --cp-amber: #F59E0B;
+  --cp-crimson: #EF4444;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #0F1115;
+  color: #F3F4F6;
+}
+
+/* Custom dark scrollbars — zero purple/indigo/blue */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0F1115;
+}
+::-webkit-scrollbar-thumb {
+  background: #262A33;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3B4150;
+}
+
+/* Monaco editor line decorations (strict emerald/amber/crimson palette) */
+.cp-line-running {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  border-left: 3px solid #10B981 !important;
+}
+.cp-line-stopped {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+  border-left: 3px solid #F59E0B !important;
+}
+.cp-line-error {
+  background-color: rgba(239, 68, 68, 0.18) !important;
+  border-left: 3px solid #EF4444 !important;
+}
+.cp-line-focus {
+  background-color: rgba(245, 158, 11, 0.22) !important;
+  border-left: 3px solid #F59E0B !important;
+}
+
+/* React Flow dark overrides — zero purple/indigo/blue */
+.react-flow__controls button {
+  background-color: #181B20 !important;
+  color: #F3F4F6 !important;
+  border-color: #262A33 !important;
+}
+.react-flow__controls button:hover {
+  background-color: #262A33 !important;
+}
+.react-flow__minimap {
+  background-color: #181B20 !important;
+  border: 1px solid #262A33 !important;
+}
