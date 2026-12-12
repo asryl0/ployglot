@@ -15,6 +15,8 @@ def get_db_path() -> Path:
     override = os.environ.get("CODEPILOT_DB_PATH")
     if override:
         p = Path(override)
+    elif os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"):
+        p = Path("/tmp") / "codepilot.db"
     else:
         p = settings.workspace_root / "backend" / "data" / "codepilot.db"
     p.parent.mkdir(parents=True, exist_ok=True)
