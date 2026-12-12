@@ -4,6 +4,7 @@ import type {
   DebugAnalyzeResponse,
   DebugCorrectResponse,
   DebugVerifyResponse,
+  EntitlementsResponse,
   ExecutionResultResponse,
   FlowchartGenerateResponse,
   FlowchartNodeData,
@@ -11,6 +12,7 @@ import type {
   IntelligenceAnalyzeResponse,
   LanguageDetectionResult,
   LanguageSpec,
+  QuotaExceededDetail,
 } from '../types/api';
 
 export interface WorkspaceFile {
@@ -20,6 +22,8 @@ export interface WorkspaceFile {
   content: string;
   savedContent: string;
   revisionId: string;
+  serverRevisionId?: string;
+  workspaceItemId?: string;
   dirty: boolean;
 }
 
@@ -32,10 +36,50 @@ export interface EditorFocusBanner {
 }
 
 export type ConsoleTab = 'output' | 'diagnostics' | 'how_i_read' | 'ai_debug' | 'tests';
-export type AppView = 'ide' | 'flowchart';
+export type AppView = 'ide' | 'flowchart' | 'liquid-glass' | 'login' | 'register';
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'failed';
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  email: string;
+}
+
+export interface ConflictState {
+  path: string;
+  serverRevisionId: string;
+  serverContent: string;
+  localContent: string;
+}
+
+export interface OnlineCollaborator {
+  username: string;
+  role: string;
+}
 
 function makeRev(fileId: string): string {
   return `${fileId}_rev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+const DRAFT_STORAGE_KEY = 'codepilot_local_drafts_v1';
+
+function loadDraftFiles(): WorkspaceFile[] | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as WorkspaceFile[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveDraftFiles(files: WorkspaceFile[]): void {
+  try {
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(files));
+  } catch {
+    /* quota ignored */
+  }
 }
 
 const initialFiles: WorkspaceFile[] = [
@@ -77,6 +121,13 @@ interface IdeState {
   activeFileId: string;
   stdin: string;
 
+  // Persistent Project Sync, Autosave & Live Collaboration
+  activeProjectId: string | null;
+  activeProjectName: string | null;
+  saveStatus: SaveStatus;
+  conflictState: ConflictState | null;
+  onlineCollaborators: OnlineCollaborator[];
+
   // Live backend results
   isRunning: boolean;
   isAnalyzing: boolean;
@@ -96,6 +147,11 @@ interface IdeState {
   focusBanner: EditorFocusBanner | null;
   showCorrectionModal: boolean;
   toastError: string | null;
+  entitlements: EntitlementsResponse | null;
+  limitModal: QuotaExceededDetail | null;
+  authUser: AuthUser | null;
+  authChecking: boolean;
+  authErrorBanner: string | null;
 
   // Actions
   setView: (view: AppView) => void;
@@ -106,14 +162,28 @@ interface IdeState {
   setToastError: (msg: string | null) => void;
   setFocusBanner: (banner: EditorFocusBanner | null) => void;
   setShowCorrectionModal: (open: boolean) => void;
+  setEntitlements: (entitlements: EntitlementsResponse | null) => void;
+  setLimitModal: (detail: QuotaExceededDetail | null) => void;
+  setAuthUser: (user: AuthUser | null) => void;
+  setAuthChecking: (checking: boolean) => void;
+  setAuthErrorBanner: (msg: string | null) => void;
 
   selectFile: (fileId: string) => void;
   updateActiveContent: (content: string) => void;
   saveActiveFile: () => void;
   setActiveLanguage: (languageId: string, updateFilename?: boolean) => void;
-  createFile: (filename: string, languageId: string, content?: string) => void;
+  createFile: (filename: string, languageId: string, content?: string, serverRevisionId?: string, workspaceItemId?: string) => void;
+  replaceProjectFiles: (
+    incomingFiles: Array<{ filename: string; languageId: string; content: string; serverRevisionId?: string }>
+  ) => void;
   renameFile: (fileId: string, newFilename: string) => void;
   deleteFile: (fileId: string) => void;
+
+  setActiveProject: (id: string | null, name: string | null) => void;
+  setSaveStatus: (status: SaveStatus) => void;
+  setConflictState: (c: ConflictState | null) => void;
+  setOnlineCollaborators: (users: OnlineCollaborator[]) => void;
+  updateFileRevision: (fileId: string, revisionId: string) => void;
 
   setExecutionResult: (res: ExecutionResultResponse | null) => void;
   setDetection: (det: LanguageDetectionResult | null) => void;
@@ -132,14 +202,31 @@ interface IdeState {
   jumpToCodeFromNode: (node: FlowchartNodeData) => void;
 }
 
-export const useIdeStore = create<IdeState>((set, get) => ({
-  view: 'ide',
+function viewFromPathname(pathname: string): AppView {
+  if (pathname === '/ide') return 'ide';
+  if (pathname === '/login') return 'login';
+  if (pathname === '/register') return 'register';
+  return 'liquid-glass';
+}
+
+export const useIdeStore = create<IdeState>((set, get) => {
+  const hydratedFiles = loadDraftFiles() || initialFiles;
+  const initialView: AppView =
+    typeof window !== 'undefined' ? viewFromPathname(window.location.pathname) : 'liquid-glass';
+  return {
+  view: initialView,
   consoleTab: 'output',
   health: null,
   languages: [],
-  files: initialFiles,
-  activeFileId: initialFiles[0].id,
+  files: hydratedFiles,
+  activeFileId: hydratedFiles[0].id,
   stdin: '',
+
+  activeProjectId: null,
+  activeProjectName: null,
+  saveStatus: 'idle',
+  conflictState: null,
+  onlineCollaborators: [],
 
   isRunning: false,
   isAnalyzing: false,
@@ -159,8 +246,27 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   focusBanner: null,
   showCorrectionModal: false,
   toastError: null,
+  entitlements: null,
+  limitModal: null,
+  authUser: null,
+  authChecking: false,
+  authErrorBanner: null,
 
-  setView: (view) => set({ view }),
+  setView: (view) => {
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname;
+      if (view === 'liquid-glass' && path !== '/' && path !== '/liquid-glass') {
+        window.history.pushState(null, '', '/');
+      } else if (view === 'login' && path !== '/login') {
+        window.history.pushState(null, '', '/login');
+      } else if (view === 'register' && path !== '/register') {
+        window.history.pushState(null, '', '/register');
+      } else if ((view === 'ide' || view === 'flowchart') && path !== '/ide') {
+        window.history.pushState(null, '', '/ide');
+      }
+    }
+    set({ view });
+  },
   setConsoleTab: (consoleTab) => set({ consoleTab }),
   setHealth: (health) => set({ health }),
   setLanguages: (languages) => set({ languages }),
@@ -168,6 +274,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   setToastError: (toastError) => set({ toastError }),
   setFocusBanner: (focusBanner) => set({ focusBanner }),
   setShowCorrectionModal: (showCorrectionModal) => set({ showCorrectionModal }),
+  setEntitlements: (entitlements) => set({ entitlements }),
+  setLimitModal: (limitModal) => set({ limitModal }),
+  setAuthUser: (authUser) => set({ authUser }),
+  setAuthChecking: (authChecking) => set({ authChecking }),
+  setAuthErrorBanner: (authErrorBanner) => set({ authErrorBanner }),
 
   selectFile: (fileId) =>
     set({
@@ -188,15 +299,18 @@ export const useIdeStore = create<IdeState>((set, get) => ({
             }
           : f
       );
+      saveDraftFiles(files);
       return { files };
     }),
 
   saveActiveFile: () =>
-    set((state) => ({
-      files: state.files.map((f) =>
+    set((state) => {
+      const files = state.files.map((f) =>
         f.id === state.activeFileId ? { ...f, savedContent: f.content, dirty: false } : f
-      ),
-    })),
+      );
+      saveDraftFiles(files);
+      return { files };
+    }),
 
   setActiveLanguage: (languageId, updateFilename = false) =>
     set((state) => {
@@ -214,7 +328,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       return { files, detection: null };
     }),
 
-  createFile: (filename, languageId, content) =>
+  createFile: (filename, languageId, content, serverRevisionId, workspaceItemId) =>
     set((state) => {
       const id = `file_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
       const body = content !== undefined ? content : STARTER_TEMPLATES[languageId]?.content ?? '';
@@ -225,14 +339,65 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         content: body,
         savedContent: body,
         revisionId: makeRev(id),
+        serverRevisionId,
+        workspaceItemId,
         dirty: false,
       };
+      const files = [...state.files, newFile];
+      saveDraftFiles(files);
       return {
-        files: [...state.files, newFile],
+        files,
         activeFileId: id,
         focusBanner: null,
         detection: null,
       };
+    }),
+
+  replaceProjectFiles: (incomingFiles) =>
+    set((state) => {
+      if (!incomingFiles || incomingFiles.length === 0) return state;
+      const now = Date.now().toString(36);
+      const nextFiles: WorkspaceFile[] = incomingFiles.map((f, idx) => {
+        const id = `file_${now}_${idx}_${Math.random().toString(36).slice(2, 5)}`;
+        return {
+          id,
+          filename: f.filename,
+          languageId: f.languageId || 'python',
+          content: f.content,
+          savedContent: f.content,
+          revisionId: makeRev(id),
+          serverRevisionId: f.serverRevisionId,
+          dirty: false,
+        };
+      });
+      saveDraftFiles(nextFiles);
+      return {
+        files: nextFiles,
+        activeFileId: nextFiles[0].id,
+        focusBanner: null,
+        detection: null,
+        conflictState: null,
+      };
+    }),
+
+  setActiveProject: (id, name) =>
+    set({
+      activeProjectId: id,
+      activeProjectName: name,
+      saveStatus: 'idle',
+      conflictState: null,
+      ...(id ? {} : { onlineCollaborators: [] }),
+    }),
+
+  setSaveStatus: (saveStatus) => set({ saveStatus }),
+  setConflictState: (conflictState) => set({ conflictState }),
+  setOnlineCollaborators: (onlineCollaborators) => set({ onlineCollaborators }),
+
+  updateFileRevision: (fileId, revisionId) =>
+    set((state) => {
+      const files = state.files.map((f) => (f.id === fileId ? { ...f, serverRevisionId: revisionId } : f));
+      saveDraftFiles(files);
+      return { files };
     }),
 
   renameFile: (fileId, newFilename) =>
@@ -284,4 +449,5 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       },
     });
   },
-}));
+  };
+});

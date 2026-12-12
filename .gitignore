@@ -1,9 +1,39 @@
 # Dependencies & environments
 backend/.venv/
+.env
+.env.*
+!.env.example
 backend/.env
-backend/data/*.db
-backend/data/*.db-wal
-backend/data/*.db-shm
+backend/.env.*
+!backend/.env.example
+
+# Databases, backups, uploaded user files & private snapshots
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.bak
+*.dump
+*.sql.gz
+uploads/
+snapshots/
+backups/
+*.zip
+
+# Keys, certificates & tokens
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.jwk
+*.token
+*id_rsa*
+*id_ed25519*
+
+# Build & caches
 **/__pycache__/
 .pytest_cache/
 frontend/node_modules/

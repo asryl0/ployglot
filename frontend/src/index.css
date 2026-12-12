@@ -3,69 +3,87 @@
 @tailwind utilities;
 
 :root {
-  --cp-bg: #0F1115;
-  --cp-editor: #121212;
-  --cp-panel: #181B20;
-  --cp-border: #262A33;
-  --cp-text: #F3F4F6;
-  --cp-muted: #9CA3AF;
-  --cp-emerald: #10B981;
-  --cp-amber: #F59E0B;
-  --cp-crimson: #EF4444;
+  --cp-bg: #080808;
+  --cp-editor: #080808;
+  --cp-panel: #101010;
+  --cp-surface: rgba(255, 255, 255, 0.025);
+  --cp-elevated: rgba(255, 255, 255, 0.045);
+  --cp-border: rgba(255, 255, 255, 0.09);
+  --cp-text: #f2f2f2;
+  --cp-secondary: #a0a0a0;
+  --cp-muted: #707070;
+  --cp-emerald: #10b981;
+  --cp-amber: #f59e0b;
+  --cp-crimson: #ef4444;
 }
 
 html, body, #root {
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: #0F1115;
-  color: #F3F4F6;
+  background-color: #080808;
+  color: #f2f2f2;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Custom dark scrollbars — zero purple/indigo/blue */
+/* Subtle architectural vertical glass ribs echoing the landing page */
+.ide-fluted-bg {
+  background-color: #080808;
+  background-image:
+    radial-gradient(ellipse 75% 40% at 50% 0%, rgba(255, 255, 255, 0.038), transparent 72%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.005) 36px,
+      rgba(0, 0, 0, 0.28) 128px,
+      rgba(255, 255, 255, 0.018) 156px
+    );
+}
+
+/* Monochrome dark glass scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #0F1115;
+  background: #080808;
 }
 ::-webkit-scrollbar-thumb {
-  background: #262A33;
-  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 99px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3B4150;
+  background: rgba(255, 255, 255, 0.25);
 }
 
-/* Monaco editor line decorations (strict emerald/amber/crimson palette) */
+/* Monaco editor line decorations (subtle semantic states) */
 .cp-line-running {
-  background-color: rgba(16, 185, 129, 0.14) !important;
-  border-left: 3px solid #10B981 !important;
+  background-color: rgba(16, 185, 129, 0.1) !important;
+  border-left: 2px solid #10b981 !important;
 }
 .cp-line-stopped {
-  background-color: rgba(245, 158, 11, 0.14) !important;
-  border-left: 3px solid #F59E0B !important;
+  background-color: rgba(245, 158, 11, 0.12) !important;
+  border-left: 2px solid #f59e0b !important;
 }
 .cp-line-error {
-  background-color: rgba(239, 68, 68, 0.18) !important;
-  border-left: 3px solid #EF4444 !important;
+  background-color: rgba(239, 68, 68, 0.14) !important;
+  border-left: 2px solid #ef4444 !important;
 }
 .cp-line-focus {
-  background-color: rgba(245, 158, 11, 0.22) !important;
-  border-left: 3px solid #F59E0B !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  border-left: 2px solid rgba(255, 255, 255, 0.65) !important;
 }
 
-/* React Flow dark overrides — zero purple/indigo/blue */
+/* React Flow monochrome glass overrides */
 .react-flow__controls button {
-  background-color: #181B20 !important;
-  color: #F3F4F6 !important;
-  border-color: #262A33 !important;
+  background-color: #101010 !important;
+  color: #f2f2f2 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
 }
 .react-flow__controls button:hover {
-  background-color: #262A33 !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
 }
 .react-flow__minimap {
-  background-color: #181B20 !important;
-  border: 1px solid #262A33 !important;
+  background-color: #101010 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
 }

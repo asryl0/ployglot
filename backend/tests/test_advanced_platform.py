@@ -27,7 +27,7 @@ def client(tmp_path_factory):
     os.environ.pop("CODEPILOT_DB_PATH", None)
 
 
-def _register(client: TestClient, username: str, email: str, password: str = "secret123") -> dict:
+def _register(client: TestClient, username: str, email: str, password: str = "StrongPass99!") -> dict:
     r = client.post("/api/auth/register", json={"username": username, "email": email, "password": password})
     assert r.status_code == 200, r.text
     return r.json()
@@ -121,6 +121,8 @@ def test_b_cross_file_root_cause_and_patch(client: TestClient):
 # C. REAL STEP-BY-STEP DEBUGGER & VISUAL VARIABLE TRACKING
 # ---------------------------------------------------------------------------
 def test_c_real_python_step_debugger_and_variable_tracking(client: TestClient):
+    dbg_user = _register(client, "dbg_owner", "dbg_owner@example.com")
+    hdrs = _headers(dbg_user["token"])
     code = (
         "def add(a, b):\n"
         "    res = a + b\n"
@@ -133,6 +135,7 @@ def test_c_real_python_step_debugger_and_variable_tracking(client: TestClient):
     )
     start = client.post(
         "/api/debugger/start",
+        headers=hdrs,
         json={
             "language_id": "python",
             "entry_file": "main.py",
@@ -149,20 +152,20 @@ def test_c_real_python_step_debugger_and_variable_tracking(client: TestClient):
     sid = s["session_id"]
 
     # Continue to breakpoint on line 6 (x=10, y=20 already evaluated)
-    c1 = client.post(f"/api/debugger/{sid}/command", json={"cmd": "continue"}).json()
+    c1 = client.post(f"/api/debugger/{sid}/command", headers=hdrs, json={"cmd": "continue"}).json()
     assert c1["current_state"]["line"] == 6
     var_map1 = {v["name"]: v for v in c1["current_state"]["variables"]}
     assert var_map1["x"]["value"] == "10"
     assert var_map1["y"]["value"] == "20"
 
     # Step into add(x, y)
-    si = client.post(f"/api/debugger/{sid}/command", json={"cmd": "step_into"}).json()
+    si = client.post(f"/api/debugger/{sid}/command", headers=hdrs, json={"cmd": "step_into"}).json()
     assert si["current_state"]["function"] == "add"
     assert len(si["current_state"]["call_stack"]) >= 2
 
     # Step out back to caller, then continue to line 8 where x changed to 50
-    client.post(f"/api/debugger/{sid}/command", json={"cmd": "step_out"})
-    c2 = client.post(f"/api/debugger/{sid}/command", json={"cmd": "continue"}).json()
+    client.post(f"/api/debugger/{sid}/command", headers=hdrs, json={"cmd": "step_out"})
+    c2 = client.post(f"/api/debugger/{sid}/command", headers=hdrs, json={"cmd": "continue"}).json()
     assert c2["current_state"]["line"] == 8
     var_map2 = {v["name"]: v for v in c2["current_state"]["variables"]}
     assert var_map2["total"]["value"] == "30"
@@ -171,12 +174,13 @@ def test_c_real_python_step_debugger_and_variable_tracking(client: TestClient):
     assert c2["timeline_length"] >= 4
 
     # Stop session cleanly
-    st = client.delete(f"/api/debugger/{sid}")
+    st = client.delete(f"/api/debugger/{sid}", headers=hdrs)
     assert st.status_code == 200
 
     # Unsupported language reports honestly (never faked)
     unsup = client.post(
         "/api/debugger/start",
+        headers=hdrs,
         json={
             "language_id": "c",
             "entry_file": "main.c",
@@ -294,6 +298,8 @@ def test_d_e_g_persistence_versions_rbac_and_conflict_locking(client: TestClient
 # F. REAL PERFORMANCE PROFILING & BEFORE/AFTER COMPARISON
 # ---------------------------------------------------------------------------
 def test_f_real_performance_profiler_and_comparison(client: TestClient):
+    prof_user = _register(client, "prof_owner", "prof_owner@example.com")
+    hdrs = _headers(prof_user["token"])
     slow = (
         "def work(n):\n"
         "    s = 0\n"
@@ -310,6 +316,7 @@ def test_f_real_performance_profiler_and_comparison(client: TestClient):
     )
     prof = client.post(
         "/api/profiler/run",
+        headers=hdrs,
         json={"language_id": "python", "source_code": slow, "filename": "main.py", "source_revision_id": "r1"},
     ).json()
     assert "cProfile" in prof["measurement_mode"]
@@ -320,6 +327,7 @@ def test_f_real_performance_profiler_and_comparison(client: TestClient):
 
     cmp_res = client.post(
         "/api/profiler/compare",
+        headers=hdrs,
         json={"language_id": "python", "original_source": slow, "optimized_source": fast, "filename": "main.py"},
     ).json()
     assert cmp_res["comparison"]["source"] == "MEASURED_RUNTIME"

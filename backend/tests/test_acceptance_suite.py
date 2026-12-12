@@ -3,19 +3,33 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 import pytest
 from fastapi.testclient import TestClient
 
+from app.db.database import init_db
 from app.main import app
 from app.registry.languages import language_registry
 
 
 @pytest.fixture(scope="module")
-def client():
+def client(tmp_path_factory):
+    db_file = tmp_path_factory.mktemp("cp_acc") / "acceptance.db"
+    os.environ["CODEPILOT_DB_PATH"] = str(db_file)
+    os.environ["CODEPILOT_ENTITLEMENT_BURST"] = "0"
+    init_db()
     language_registry.verify_all(force=True)
     with TestClient(app) as c:
+        reg = c.post(
+            "/api/auth/register",
+            json={"username": "acc_runner", "email": "acc_runner@example.com", "password": "StrongPass99!"},
+        )
+        assert reg.status_code == 200, reg.text
+        c.headers.update({"Authorization": f"Bearer {reg.json()['token']}"})
         yield c
+    os.environ.pop("CODEPILOT_DB_PATH", None)
+    os.environ.pop("CODEPILOT_ENTITLEMENT_BURST", None)
 
 
 def _submit_and_wait(client: TestClient, payload: dict, max_wait: float = 20.0) -> dict:

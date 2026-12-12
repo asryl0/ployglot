@@ -11,9 +11,18 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.execution.manager import execution_manager
-from app.execution.sandbox import run_in_sandbox
+from app.execution.sandbox import resolve_active_sandbox_mode, run_in_sandbox
 from app.models.execution import ExecuteSubmitRequest
-from app.registry.languages import resolve_python_executable
+from app.registry.languages import resolve_python_executable, resolve_tsc_command
+from app.security.code_guard import inspect_source_for_sandbox_escape
+
+
+def _safe_profile_filename(filename: str, expected_ext: str, default_name: str) -> str:
+    """Strip any directory components to prevent path traversal outside temp workdir."""
+    base = Path((filename or "").replace("\\", "/")).name
+    if not base or base in (".", "..") or not base.endswith(expected_ext):
+        return default_name
+    return base
 
 
 def _estimate_python_complexity(source_code: str) -> dict[str, Any]:
@@ -119,10 +128,32 @@ async def profile_code(
         "bottleneck_hints": [],
     }
 
+    violation = inspect_source_for_sandbox_escape(lang, source_code, resolve_active_sandbox_mode())
+    if violation:
+        err_msg = f"Blocked by sandbox security policy: {violation}"
+        return {
+            "language_id": lang,
+            "source_revision_id": source_revision_id,
+            "measurement_mode": "BLOCKED_BY_SECURITY_POLICY",
+            "profiling_available": True,
+            "timed_out": False,
+            "measured": {
+                "duration_ms": 0.0,
+                "peak_memory_kb": None,
+                "current_memory_kb": None,
+                "functions": [],
+                "exit_code": 1,
+                "stdout": "",
+                "stderr": err_msg,
+            },
+            "static_complexity": static_est,
+            "error": err_msg,
+        }
+
     if lang == "python":
         workdir = Path(tempfile.mkdtemp(prefix="codepilot_prof_"))
         try:
-            src_file = workdir / (filename if filename.endswith(".py") else "main.py")
+            src_file = workdir / _safe_profile_filename(filename, ".py", "main.py")
             src_file.write_text(source_code, encoding="utf-8")
             report_file = workdir / "profile_report.json"
             worker = Path(__file__).resolve().parent / "python_profiler.py"
@@ -173,12 +204,142 @@ async def profile_code(
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
-    # Non-Python available languages: honest real wall-clock measurement via existing sandbox
+    # JavaScript real Node.js hrtime + heap/RSS memory profiling
+    if lang == "javascript":
+        node = shutil.which("node")
+        if node:
+            workdir = Path(tempfile.mkdtemp(prefix="codepilot_jsprof_"))
+            try:
+                src_file = workdir / _safe_profile_filename(filename, ".js", "main.js")
+                src_file.write_text(source_code, encoding="utf-8")
+                report_file = workdir / "js_profile.json"
+                worker = Path(__file__).resolve().parent / "js_profiler.cjs"
+                run = await asyncio.to_thread(
+                    run_in_sandbox,
+                    [node, str(worker), str(src_file), str(report_file)],
+                    workdir,
+                    stdin,
+                    timeout_sec,
+                )
+                if not run.timed_out and report_file.is_file():
+                    data = json.loads(report_file.read_text(encoding="utf-8"))
+                    return {
+                        "language_id": lang,
+                        "source_revision_id": source_revision_id,
+                        "measurement_mode": "MEASURED_RUNTIME (Node.js hrtime + process.memoryUsage)",
+                        "profiling_available": True,
+                        "timed_out": False,
+                        "measured": {
+                            "duration_ms": data["duration_ms"],
+                            "peak_memory_kb": data["peak_memory_kb"],
+                            "current_memory_kb": data["current_memory_kb"],
+                            "functions": [],
+                            "exit_code": data["exit_code"],
+                            "stdout": data["stdout"],
+                            "stderr": data["stderr"],
+                        },
+                        "static_complexity": static_est,
+                        "error": data.get("error"),
+                    }
+            finally:
+                shutil.rmtree(workdir, ignore_errors=True)
+
+    # TypeScript real compilation (tsc -> dist/) + Node.js hrtime + heap/RSS memory profiling
+    if lang == "typescript":
+        node = shutil.which("node")
+        tsc_cmd = resolve_tsc_command()
+        if node and tsc_cmd:
+            workdir = Path(tempfile.mkdtemp(prefix="codepilot_tsprof_"))
+            try:
+                src_file = workdir / _safe_profile_filename(filename, ".ts", "main.ts")
+                src_file.write_text(source_code, encoding="utf-8")
+                out_dir = workdir / "dist"
+                out_dir.mkdir(exist_ok=True)
+
+                comp = await asyncio.to_thread(
+                    run_in_sandbox,
+                    [
+                        *tsc_cmd,
+                        str(src_file),
+                        "--target",
+                        "ES2020",
+                        "--module",
+                        "commonjs",
+                        "--strict",
+                        "--noEmitOnError",
+                        "--esModuleInterop",
+                        "--outDir",
+                        str(out_dir),
+                    ],
+                    workdir,
+                    "",
+                    max(timeout_sec, 15.0),
+                )
+                if comp.timed_out or comp.exit_code != 0:
+                    comp_err = (comp.stdout + "\n" + comp.stderr).strip()
+                    return {
+                        "language_id": lang,
+                        "source_revision_id": source_revision_id,
+                        "measurement_mode": "MEASURED_RUNTIME (TypeScript tsc + Node.js hrtime + process.memoryUsage)",
+                        "profiling_available": True,
+                        "timed_out": comp.timed_out,
+                        "measured": {
+                            "duration_ms": 0.0,
+                            "compile_duration_ms": comp.duration_ms,
+                            "peak_memory_kb": None,
+                            "current_memory_kb": None,
+                            "functions": [],
+                            "exit_code": comp.exit_code,
+                            "stdout": "",
+                            "stderr": comp_err,
+                        },
+                        "static_complexity": static_est,
+                        "error": "TypeScript compilation timed out." if comp.timed_out else (comp_err or "TypeScript compilation failed."),
+                    }
+
+                js_file = out_dir / (src_file.stem + ".js")
+                report_file = workdir / "ts_profile.json"
+                worker = Path(__file__).resolve().parent / "js_profiler.cjs"
+                run = await asyncio.to_thread(
+                    run_in_sandbox,
+                    [node, str(worker), str(js_file), str(report_file)],
+                    workdir,
+                    stdin,
+                    timeout_sec,
+                )
+                if not run.timed_out and report_file.is_file():
+                    data = json.loads(report_file.read_text(encoding="utf-8"))
+                    return {
+                        "language_id": lang,
+                        "source_revision_id": source_revision_id,
+                        "measurement_mode": "MEASURED_RUNTIME (TypeScript tsc + Node.js hrtime + process.memoryUsage)",
+                        "profiling_available": True,
+                        "timed_out": False,
+                        "measured": {
+                            "duration_ms": data["duration_ms"],
+                            "compile_duration_ms": comp.duration_ms,
+                            "peak_memory_kb": data["peak_memory_kb"],
+                            "current_memory_kb": data["current_memory_kb"],
+                            "functions": [],
+                            "exit_code": data["exit_code"],
+                            "stdout": data["stdout"],
+                            "stderr": data["stderr"],
+                        },
+                        "static_complexity": static_est,
+                        "error": data.get("error"),
+                    }
+            finally:
+                shutil.rmtree(workdir, ignore_errors=True)
+
+    # Non-Python/JS/TS available languages: honest real wall-clock measurement via existing sandbox
+    safe_fallback_name = Path((filename or "").replace("\\", "/")).name or "main"
+    if safe_fallback_name in (".", ".."):
+        safe_fallback_name = "main"
     exec_res = await execution_manager.execute_and_wait(
         ExecuteSubmitRequest(
             language_id=lang,
             source_code=source_code,
-            filename=filename,
+            filename=safe_fallback_name,
             source_revision_id=source_revision_id,
             stdin=stdin,
             timeout_sec=timeout_sec,

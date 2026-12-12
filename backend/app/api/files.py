@@ -4,10 +4,20 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.entitlements.service import (
+    EntitlementSubject,
+    delete_workspace_item_atomic,
+    get_entitlements_snapshot,
+    list_workspace_items,
+    resolve_entitlement_subject,
+    save_workspace_items_atomic,
+)
 from app.models.common import ErrorCategory
 from app.models.files import FileValidateRequest, FileValidateResponse
 from app.registry.languages import language_registry
@@ -15,6 +25,19 @@ from app.registry.languages import language_registry
 router = APIRouter(prefix="/api/files", tags=["files"])
 
 SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9_.\-]+$")
+
+
+class WorkspaceFileUploadItem(BaseModel):
+    filename: str
+    content: str
+    language_id: Optional[str] = None
+
+
+class WorkspaceUploadRequest(BaseModel):
+    filename: Optional[str] = None
+    content: Optional[str] = None
+    language_id: Optional[str] = None
+    files: list[WorkspaceFileUploadItem] = Field(default_factory=list)
 
 
 @router.post("/validate", response_model=FileValidateResponse)
@@ -96,3 +119,60 @@ async def validate_file(req: FileValidateRequest) -> FileValidateResponse:
         message=f"Validated '{sanitized}' ({size_bytes} bytes) for {lang_id.upper()}.",
         warnings=warnings,
     )
+
+
+@router.get("/workspace")
+async def get_workspace_files(
+    subject: EntitlementSubject = Depends(resolve_entitlement_subject),
+) -> dict:
+    return {
+        "files": list_workspace_items(subject),
+        "entitlements": get_entitlements_snapshot(subject),
+    }
+
+
+@router.post("/upload")
+async def upload_workspace_files(
+    req: WorkspaceUploadRequest,
+    subject: EntitlementSubject = Depends(resolve_entitlement_subject),
+) -> dict:
+    batch: list[WorkspaceFileUploadItem] = list(req.files)
+    if not batch and req.filename is not None and req.content is not None:
+        batch = [WorkspaceFileUploadItem(filename=req.filename, content=req.content, language_id=req.language_id)]
+    if not batch:
+        raise HTTPException(status_code=400, detail="No files provided for upload.")
+
+    validated_items: list[dict[str, str]] = []
+    for item in batch:
+        raw_name = item.filename.strip()
+        if ".." in raw_name or "/" in raw_name or "\\" in raw_name:
+            raise HTTPException(status_code=400, detail=f"Invalid filename '{item.filename}': path traversal is forbidden.")
+        sanitized = Path(raw_name).name
+        if not SAFE_NAME_RE.match(sanitized):
+            raise HTTPException(status_code=400, detail=f"Filename '{sanitized}' contains unsupported characters.")
+        if "\x00" in item.content:
+            raise HTTPException(status_code=400, detail=f"Binary or non-UTF-8 content detected in '{sanitized}'.")
+        ext = Path(sanitized).suffix.lower()
+        lang_id = language_registry.language_for_extension(ext) or (item.language_id or "python")
+        validated_items.append({"filename": sanitized, "content": item.content, "language_id": lang_id})
+
+    saved, _ = save_workspace_items_atomic(subject, validated_items)
+    return {
+        "uploaded": saved,
+        "entitlements": get_entitlements_snapshot(subject),
+    }
+
+
+@router.delete("/{item_id}")
+async def delete_workspace_file(
+    item_id: str,
+    subject: EntitlementSubject = Depends(resolve_entitlement_subject),
+) -> dict:
+    deleted = delete_workspace_item_atomic(subject, item_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Workspace file '{item_id}' not found.")
+    return {
+        "deleted": True,
+        "item_id": item_id,
+        "entitlements": get_entitlements_snapshot(subject),
+    }

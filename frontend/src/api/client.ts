@@ -2,6 +2,7 @@ import type {
   DebugAnalyzeResponse,
   DebugCorrectResponse,
   DebugVerifyResponse,
+  EntitlementsResponse,
   ExecutionResultResponse,
   FileValidateResponse,
   FlowchartGenerateResponse,
@@ -9,6 +10,7 @@ import type {
   IntelligenceAnalyzeResponse,
   LanguageDetectionResult,
   LanguagesResponse,
+  QuotaExceededDetail,
   VerificationTestCase,
 } from '../types/api';
 
@@ -23,6 +25,22 @@ export function setAuthToken(token: string | null): void {
   else localStorage.removeItem('codepilot_token');
 }
 
+export class ApiError extends Error {
+  status: number;
+  body: unknown;
+
+  constructor(status: number, text: string, statusText: string) {
+    super(`API ${status}: ${text || statusText}`);
+    this.name = 'ApiError';
+    this.status = status;
+    try {
+      this.body = text ? JSON.parse(text) : null;
+    } catch {
+      this.body = text;
+    }
+  }
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getAuthToken();
   const headers: Record<string, string> = {
@@ -31,12 +49,13 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...((init?.headers as Record<string, string>) || {}),
   };
   const resp = await fetch(`${BASE}${path}`, {
+    credentials: 'include',
     ...init,
     headers,
   });
   if (!resp.ok) {
     const text = await resp.text();
-    throw new Error(`API ${resp.status}: ${text || resp.statusText}`);
+    throw new ApiError(resp.status, text, resp.statusText);
   }
   return resp.json() as Promise<T>;
 }
@@ -87,7 +106,7 @@ export const api = {
       }
       await new Promise((r) => setTimeout(r, 150));
     }
-    return api.getExecutionResult(sub.job_id);
+    throw new Error(`Execution job '${sub.job_id}' did not reach a terminal state after 120 poll attempts.`);
   },
 
   detectLanguage: (payload: {
@@ -195,6 +214,8 @@ export const api = {
 
   me: () => requestJson<{ id: string; username: string; email: string }>('/auth/me'),
 
+  logout: () => requestJson<{ status: string }>('/auth/logout', { method: 'POST' }),
+
   listProjects: () => requestJson<{ projects: Array<Record<string, unknown>> }>('/projects'),
 
   createProject: (payload: {
@@ -301,4 +322,131 @@ export const api = {
     filename: string;
     stdin?: string;
   }) => requestJson<Record<string, unknown>>('/profiler/compare', { method: 'POST', body: JSON.stringify(payload) }),
+
+  generateEvidenceReport: (payload: {
+    language_id: string;
+    source_code: string;
+    filename: string;
+    source_revision_id: string;
+    test_cases: VerificationTestCase[];
+  }) => requestJson<Record<string, unknown>>('/debug/reports/generate', { method: 'POST', body: JSON.stringify(payload) }),
+
+  runAutonomousDebug: (payload: {
+    language_id: string;
+    source_code: string;
+    filename: string;
+    source_revision_id: string;
+    test_cases: VerificationTestCase[];
+    regression_tests?: VerificationTestCase[];
+    max_attempts?: number;
+  }) => requestJson<Record<string, unknown>>('/debug/autonomous', { method: 'POST', body: JSON.stringify(payload) }),
+
+  formatCode: (payload: { language_id: string; source_code: string }) =>
+    requestJson<{
+      formatted_code: string;
+      changed?: boolean;
+      formatter?: string;
+      language_id?: string;
+      message?: string;
+    }>('/tools/format', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createShareLink: (projectId: string) =>
+    requestJson<{
+      share_token?: string;
+      share_url?: string;
+      url?: string;
+      token?: string;
+      project_id?: string;
+      read_only?: boolean;
+      [key: string]: unknown;
+    }>(`/projects/${encodeURIComponent(projectId)}/share-link`, {
+      method: 'POST',
+    }),
+
+  revokeShareLink: (projectId: string) =>
+    requestJson<{
+      revoked?: boolean;
+      status?: string;
+      message?: string;
+      [key: string]: unknown;
+    }>(`/projects/${encodeURIComponent(projectId)}/share-link`, {
+      method: 'DELETE',
+    }),
+
+  exportProjectZipUrl: (projectId: string): string =>
+    `${BASE}/projects/${encodeURIComponent(projectId)}/export-zip`,
+
+  async downloadProjectZip(projectId: string, fallbackName?: string): Promise<void> {
+    const token = getAuthToken();
+    const url = api.exportProjectZipUrl(projectId);
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!resp.ok) {
+      const text = await resp.text();
+      throw new ApiError(resp.status, text, resp.statusText);
+    }
+    const blob = await resp.blob();
+    const disposition = resp.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i);
+    const safeFallback = `${(fallbackName || `codepilot-${projectId}`).replace(/[^a-zA-Z0-9._-]/g, '_')}.zip`;
+    const filename = match?.[1] ? decodeURIComponent(match[1].trim()) : safeFallback;
+
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  },
+
+  listChallenges: () =>
+    requestJson<{ challenges: Array<Record<string, unknown>> }>('/challenges'),
+
+  getEntitlements: () => requestJson<EntitlementsResponse>('/entitlements'),
+
+  upgradePlan: (plan: 'free' | 'pro') =>
+    requestJson<EntitlementsResponse>('/entitlements/upgrade', {
+      method: 'POST',
+      body: JSON.stringify({ plan }),
+    }),
+
+  uploadWorkspaceFiles: (files: Array<{ filename: string; content: string; language_id?: string }>) =>
+    requestJson<{
+      uploaded: Array<{ id: string; filename: string; language_id: string; size_bytes: number; created_at: string }>;
+      entitlements: EntitlementsResponse;
+    }>('/files/upload', {
+      method: 'POST',
+      body: JSON.stringify({ files }),
+    }),
+
+  deleteWorkspaceFile: (itemId: string) =>
+    requestJson<{ deleted: boolean; item_id: string; entitlements: EntitlementsResponse }>(
+      `/files/${encodeURIComponent(itemId)}`,
+      { method: 'DELETE' }
+    ),
 };
+
+export function extractQuotaError(err: unknown): QuotaExceededDetail | null {
+  if (!(err instanceof ApiError)) return null;
+  if (err.status !== 402 && err.status !== 413 && err.status !== 429) return null;
+  if (!err.body || typeof err.body !== 'object') return null;
+  const root = err.body as Record<string, unknown>;
+  const detail = (root.detail && typeof root.detail === 'object' ? root.detail : root) as Record<string, unknown>;
+  const code = String(detail.error || '');
+  if (code === 'QUOTA_EXCEEDED' || code === 'FILE_SIZE_LIMIT_EXCEEDED' || code === 'BURST_RATE_LIMITED') {
+    return detail as unknown as QuotaExceededDetail;
+  }
+  return null;
+}
+
+export const exportProjectZipUrl = api.exportProjectZipUrl;

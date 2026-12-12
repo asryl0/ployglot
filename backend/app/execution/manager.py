@@ -13,6 +13,7 @@ from typing import Optional
 
 from app.config import settings
 from app.execution.adapters import ADAPTERS
+from app.execution.sandbox import resolve_active_sandbox_mode
 from app.logging_config import audit_log
 from app.models.common import ErrorCategory, StructuredError
 from app.models.execution import (
@@ -23,6 +24,7 @@ from app.models.execution import (
 )
 from app.models.languages import AvailabilityStatus
 from app.registry.languages import language_registry
+from app.security.code_guard import inspect_source_for_sandbox_escape
 
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9_.\-]+$")
 
@@ -193,6 +195,32 @@ class ExecutionManager:
             )
             self._jobs[job_id] = res
             audit_log("execution_runtime_unavailable", job_id=job_id, language_id=lang_id)
+            return res
+
+        # Pre-flight sandbox-escape security guard
+        violation = inspect_source_for_sandbox_escape(lang_id, req.source_code, resolve_active_sandbox_mode())
+        if violation:
+            res = ExecutionResultResponse(
+                job_id=job_id,
+                source_revision_id=req.source_revision_id,
+                language_id=lang_id,
+                filename=safe_name,
+                status=JobState.FAILED,
+                compilation_status="SKIPPED",
+                runtime_status="SKIPPED",
+                stderr=f"Security policy violation: {violation}",
+                exit_code=126,
+                error_category=ErrorCategory.VALIDATION_ERROR,
+                error=StructuredError(
+                    category=ErrorCategory.VALIDATION_ERROR,
+                    message=f"Blocked by sandbox security policy: {violation}",
+                    job_id=job_id,
+                    recovery_guidance="Remove host/network/process-spawning calls and operate only on standard inputs and temporary workspace files.",
+                ),
+                submitted_at=now,
+                completed_at=now,
+            )
+            self._jobs[job_id] = res
             return res
 
         self._evict_old_jobs()

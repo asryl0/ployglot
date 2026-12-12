@@ -49,18 +49,18 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
   ];
 
   const statusColor = (status?: string) => {
-    if (status === 'COMPLETED' || status === 'VERIFIED') return 'text-[#10B981] border-[#10B981]/40 bg-[#10B981]/10';
-    if (status === 'TIMED_OUT' || status === 'EXECUTED') return 'text-[#F59E0B] border-[#F59E0B]/40 bg-[#F59E0B]/10';
-    return 'text-[#EF4444] border-[#EF4444]/40 bg-[#EF4444]/10';
+    if (status === 'COMPLETED' || status === 'VERIFIED') return 'text-[#10B981] border-[#10B981]/35 bg-[#10B981]/[0.08]';
+    if (status === 'TIMED_OUT' || status === 'EXECUTED') return 'text-[#F59E0B] border-[#F59E0B]/35 bg-[#F59E0B]/[0.08]';
+    return 'text-[#EF4444] border-[#EF4444]/35 bg-[#EF4444]/[0.08]';
   };
 
   return (
     <section
       style={{ height }}
-      className="flex shrink-0 flex-col bg-[#181B20]"
+      className="flex shrink-0 flex-col bg-[#101010]/85 backdrop-blur-md"
     >
       {/* Tab bar */}
-      <div className="flex items-center justify-between border-b border-[#262A33] px-2">
+      <div className="flex items-center justify-between border-b border-white/[0.09] px-2.5">
         <div className="flex items-center gap-1 overflow-x-auto">
           {tabs.map((t) => (
             <button
@@ -68,14 +68,14 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
               onClick={() => setConsoleTab(t.id)}
               className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
                 consoleTab === t.id
-                  ? 'border-[#10B981] text-[#F3F4F6]'
-                  : 'border-transparent text-[#9CA3AF] hover:text-[#F3F4F6]'
+                  ? 'border-white/75 text-[#F2F2F2]'
+                  : 'border-transparent text-[#707070] hover:text-[#F2F2F2]'
               }`}
             >
               {t.icon}
               <span>{t.label}</span>
               {t.badge ? (
-                <span className="rounded bg-[#EF4444]/20 px-1.5 py-0.2 text-[10px] font-semibold text-[#EF4444]">
+                <span className="rounded bg-[#EF4444]/15 px-1.5 py-0.2 text-[10px] font-semibold text-[#EF4444]">
                   {t.badge}
                 </span>
               ) : null}
@@ -85,53 +85,53 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
 
         {/* Stdin quick input */}
         <div className="hidden lg:flex items-center gap-1.5 pr-2">
-          <span className="text-[10px] uppercase text-[#9CA3AF]">stdin:</span>
+          <span className="text-[10px] uppercase tracking-wider text-[#707070]">stdin</span>
           <input
             value={stdin}
             onChange={(e) => setStdin(e.target.value)}
             placeholder="Optional program input..."
-            className="w-44 rounded border border-[#262A33] bg-[#0F1115] px-2 py-0.5 text-xs font-mono text-[#F3F4F6] focus:border-[#10B981] focus:outline-none"
+            className="w-44 rounded-md border border-white/[0.09] bg-[#080808]/90 px-2.5 py-1 text-xs font-mono text-[#F2F2F2] placeholder-[#707070] focus:border-white/30 focus:outline-none"
           />
         </div>
       </div>
 
       {/* Tab Body */}
-      <div className="flex-1 overflow-y-auto p-3 font-mono text-xs">
+      <div className="flex-1 overflow-y-auto p-3.5 font-mono text-xs">
         {consoleTab === 'output' && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {!executionResult ? (
-              <div className="text-[#9CA3AF]">
-                Press <span className="text-[#10B981] font-semibold">Run</span> to execute the current source revision in the isolated backend sandbox.
+              <div className="text-[#A0A0A0]">
+                Press <span className="text-[#F2F2F2] font-semibold">Run</span> to execute the current source revision in the isolated backend sandbox.
               </div>
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2 font-sans text-[11px]">
-                  <span className={`rounded border px-2 py-0.5 font-semibold ${statusColor(executionResult.status)}`}>
+                  <span className={`rounded-md border px-2 py-0.5 font-medium ${statusColor(executionResult.status)}`}>
                     {executionResult.status}
                   </span>
                   {isStaleResult && (
-                    <span className="rounded border border-[#F59E0B]/60 bg-[#F59E0B]/15 px-2 py-0.5 font-semibold text-[#F59E0B]">
+                    <span className="rounded-md border border-[#F59E0B]/40 bg-[#F59E0B]/[0.08] px-2 py-0.5 font-medium text-[#F59E0B]">
                       STALE — Code edited since this run
                     </span>
                   )}
-                  <span className="text-[#9CA3AF]">Job: {executionResult.job_id}</span>
-                  <span className="text-[#9CA3AF]">Exit: {executionResult.exit_code ?? '—'}</span>
-                  <span className="inline-flex items-center gap-1 text-[#9CA3AF]">
+                  <span className="text-[#707070]">Job: {executionResult.job_id}</span>
+                  <span className="text-[#A0A0A0]">Exit: {executionResult.exit_code ?? '—'}</span>
+                  <span className="inline-flex items-center gap-1 text-[#A0A0A0]">
                     <Clock className="h-3 w-3" /> {executionResult.duration_ms}ms
                   </span>
-                  <span className="rounded border border-[#262A33] bg-[#0F1115] px-1.5 py-0.5 text-[#9CA3AF]">
+                  <span className="rounded-md border border-white/[0.09] bg-white/[0.025] px-2 py-0.5 text-[#A0A0A0]">
                     Trace: {executionResult.trace_mode}
                   </span>
                   {executionResult.sql_dialect && (
-                    <span className="inline-flex items-center gap-1 rounded border border-[#10B981]/40 bg-[#10B981]/10 px-1.5 py-0.5 text-[#10B981]">
-                      <Database className="h-3 w-3" /> Dialect: {executionResult.sql_dialect}
+                    <span className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.03] px-2 py-0.5 text-[#F2F2F2]">
+                      <Database className="h-3 w-3 text-[#10B981]" /> Dialect: {executionResult.sql_dialect}
                     </span>
                   )}
                 </div>
 
                 {executionResult.compile_stderr && (
-                  <div className="rounded border border-[#EF4444]/40 bg-[#0F1115] p-2 text-[#EF4444]">
-                    <div className="mb-1 text-[10px] font-sans font-semibold uppercase">Compiler Diagnostics</div>
+                  <div className="rounded-lg border border-[#EF4444]/35 bg-[#080808]/90 p-2.5 text-[#EF4444]">
+                    <div className="mb-1 text-[10px] font-sans font-semibold uppercase tracking-wider">Compiler Diagnostics</div>
                     <pre className="whitespace-pre-wrap">{executionResult.compile_stderr}</pre>
                   </div>
                 )}
@@ -139,9 +139,9 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
                 {executionResult.sql_results && executionResult.sql_results.length > 0 ? (
                   <div className="space-y-3 font-sans">
                     {executionResult.sql_results.map((r) => (
-                      <div key={r.statement_index} className="rounded border border-[#262A33] bg-[#0F1115] p-2">
-                        <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#9CA3AF]">
-                          <span className="font-mono text-[#F3F4F6]">
+                      <div key={r.statement_index} className="rounded-lg border border-white/[0.09] bg-[#080808]/80 p-2.5">
+                        <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#A0A0A0]">
+                          <span className="font-mono text-[#F2F2F2]">
                             #{r.statement_index} [{r.statement_type}]
                           </span>
                           <span>
@@ -158,7 +158,7 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
                           <div className="overflow-x-auto">
                             <table className="w-full border-collapse text-left font-mono text-xs">
                               <thead>
-                                <tr className="border-b border-[#262A33] text-[#10B981]">
+                                <tr className="border-b border-white/[0.1] text-[#A0A0A0]">
                                   {r.columns.map((c, idx) => (
                                     <th key={idx} className="px-2 py-1 font-semibold">
                                       {c}
@@ -168,10 +168,10 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
                               </thead>
                               <tbody>
                                 {r.rows.map((row, rIdx) => (
-                                  <tr key={rIdx} className="border-b border-[#262A33]/50">
+                                  <tr key={rIdx} className="border-b border-white/[0.05]">
                                     {row.map((cell, cIdx) => (
-                                      <td key={cIdx} className="px-2 py-1 text-[#F3F4F6]">
-                                        {cell === null ? <span className="text-[#9CA3AF]">NULL</span> : String(cell)}
+                                      <td key={cIdx} className="px-2 py-1 text-[#F2F2F2]">
+                                        {cell === null ? <span className="text-[#707070]">NULL</span> : String(cell)}
                                       </td>
                                     ))}
                                   </tr>
@@ -188,14 +188,14 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
                 ) : (
                   <>
                     {executionResult.stdout && (
-                      <div className="rounded border border-[#262A33] bg-[#0F1115] p-2 text-[#F3F4F6]">
-                        <div className="mb-1 text-[10px] font-sans font-semibold uppercase text-[#9CA3AF]">stdout</div>
+                      <div className="rounded-lg border border-white/[0.09] bg-[#080808]/85 p-3 text-[#F2F2F2]">
+                        <div className="mb-1 text-[10px] font-sans font-semibold uppercase tracking-wider text-[#707070]">stdout</div>
                         <pre className="whitespace-pre-wrap">{executionResult.stdout}</pre>
                       </div>
                     )}
                     {executionResult.stderr && (
-                      <div className="rounded border border-[#EF4444]/40 bg-[#0F1115] p-2 text-[#EF4444]">
-                        <div className="mb-1 text-[10px] font-sans font-semibold uppercase">stderr</div>
+                      <div className="rounded-lg border border-[#EF4444]/35 bg-[#080808]/85 p-3 text-[#EF4444]">
+                        <div className="mb-1 text-[10px] font-sans font-semibold uppercase tracking-wider">stderr</div>
                         <pre className="whitespace-pre-wrap">{executionResult.stderr}</pre>
                       </div>
                     )}
@@ -203,10 +203,10 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
                 )}
 
                 {executionResult.error && (
-                  <div className="rounded border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-2 font-sans text-xs text-[#F59E0B]">
+                  <div className="rounded-lg border border-[#F59E0B]/35 bg-[#F59E0B]/[0.06] p-2.5 font-sans text-xs text-[#F59E0B]">
                     <strong>{executionResult.error.category}:</strong> {executionResult.error.message}
                     {executionResult.error.recovery_guidance && (
-                      <div className="mt-0.5 text-[#F3F4F6]/80">Recovery: {executionResult.error.recovery_guidance}</div>
+                      <div className="mt-0.5 text-[#F2F2F2]/80">Recovery: {executionResult.error.recovery_guidance}</div>
                     )}
                   </div>
                 )}
@@ -216,13 +216,13 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
         )}
 
         {consoleTab === 'diagnostics' && (
-          <div className="space-y-2 font-sans">
+          <div className="space-y-2.5 font-sans">
             {!executionResult?.error && (!debugResult || debugResult.issues.length === 0) ? (
-              <div className="text-[#9CA3AF]">No active diagnostics. Run or Debug your code to inspect issues.</div>
+              <div className="text-[#A0A0A0]">No active diagnostics. Run or Debug your code to inspect issues.</div>
             ) : (
               <>
                 {executionResult?.error && (
-                  <div className="rounded border border-[#EF4444]/50 bg-[#0F1115] p-2.5">
+                  <div className="rounded-lg border border-[#EF4444]/40 bg-white/[0.025] p-3">
                     <div className="flex items-center gap-2 text-[#EF4444] font-semibold">
                       <ShieldAlert className="h-4 w-4" />
                       <span>{executionResult.error.category}</span>
@@ -237,31 +237,31 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
                               severity: 'error',
                             })
                           }
-                          className="rounded border border-[#EF4444]/40 px-1.5 py-0.5 text-[10px] hover:bg-[#EF4444]/20"
+                          className="rounded-md border border-[#EF4444]/40 px-2 py-0.5 text-[10px] hover:bg-[#EF4444]/15"
                         >
                           Jump to Line {executionResult.error.line_number}
                         </button>
                       )}
                     </div>
-                    <p className="mt-1 text-[#F3F4F6]">{executionResult.error.message}</p>
-                    <p className="mt-1 text-[#9CA3AF]">{executionResult.error.recovery_guidance}</p>
+                    <p className="mt-1 text-[#F2F2F2]">{executionResult.error.message}</p>
+                    <p className="mt-1 text-[#A0A0A0]">{executionResult.error.recovery_guidance}</p>
                   </div>
                 )}
 
                 {debugResult?.issues.map((issue) => (
-                  <div key={issue.issue_id} className="rounded border border-[#262A33] bg-[#0F1115] p-2.5">
+                  <div key={issue.issue_id} className="rounded-lg border border-white/[0.09] bg-white/[0.025] p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                             issue.severity === 'CONFIRMED_ERROR'
-                              ? 'bg-[#EF4444]/20 text-[#EF4444]'
-                              : 'bg-[#F59E0B]/20 text-[#F59E0B]'
+                              ? 'bg-[#EF4444]/15 text-[#EF4444]'
+                              : 'bg-[#F59E0B]/15 text-[#F59E0B]'
                           }`}
                         >
                           {issue.severity}
                         </span>
-                        <span className="font-semibold text-[#F3F4F6]">{issue.title}</span>
+                        <span className="font-semibold text-[#F2F2F2]">{issue.title}</span>
                       </div>
                       {issue.line_start && (
                         <button
@@ -274,13 +274,13 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
                               severity: issue.severity === 'CONFIRMED_ERROR' ? 'error' : 'stopped',
                             })
                           }
-                          className="rounded border border-[#262A33] px-2 py-0.5 text-[10px] text-[#10B981] hover:border-[#10B981]"
+                          className="rounded-md border border-white/[0.12] bg-white/[0.03] px-2 py-0.5 text-[10px] text-[#F2F2F2] hover:border-white/30"
                         >
                           Line {issue.line_start}
                         </button>
                       )}
                     </div>
-                    <p className="mt-1 text-[#9CA3AF]">{issue.problem_description}</p>
+                    <p className="mt-1.5 text-[#A0A0A0]">{issue.problem_description}</p>
                     <p className="mt-1 text-[#10B981]">Fix hint: {issue.suggested_correction}</p>
                   </div>
                 ))}
@@ -292,23 +292,23 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
         {consoleTab === 'how_i_read' && (
           <div className="space-y-3 font-sans">
             {!howIRead ? (
-              <div className="text-[#9CA3AF]">
-                Click <strong className="text-[#F3F4F6]">How I Read Your Code</strong> in the header to inspect the AST & structural breakdown.
+              <div className="text-[#A0A0A0]">
+                Click <strong className="text-[#F2F2F2]">How I Read Your Code</strong> in the header to inspect the AST & structural breakdown.
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#9CA3AF]">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#A0A0A0]">
                   {howIRead.summary_lines.map((s, i) => (
-                    <span key={i} className="rounded border border-[#262A33] bg-[#0F1115] px-2 py-0.5">
+                    <span key={i} className="rounded-md border border-white/[0.09] bg-white/[0.025] px-2.5 py-0.5">
                       {s}
                     </span>
                   ))}
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {howIRead.sections.map((sec, idx) => (
-                    <div key={idx} className="rounded border border-[#262A33] bg-[#0F1115] p-2.5">
+                    <div key={idx} className="rounded-lg border border-white/[0.09] bg-white/[0.025] p-3">
                       <div className="flex items-center justify-between mb-1.5">
-                        <span className="font-semibold text-[#F3F4F6]">{sec.title}</span>
+                        <span className="font-semibold text-[#F2F2F2]">{sec.title}</span>
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
                             sec.kind === 'observed_fact'
@@ -319,7 +319,7 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
                           {sec.kind === 'observed_fact' ? 'OBSERVED FACT' : 'INFERRED'}
                         </span>
                       </div>
-                      <ul className="space-y-1 text-[#9CA3AF] list-disc pl-4">
+                      <ul className="space-y-1 text-[#A0A0A0] list-disc pl-4">
                         {sec.items.map((item, i) => (
                           <li key={i}>{item}</li>
                         ))}
@@ -333,36 +333,36 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
         )}
 
         {consoleTab === 'ai_debug' && (
-          <div className="space-y-2 font-sans">
+          <div className="space-y-2.5 font-sans">
             {!debugResult ? (
-              <div className="text-[#9CA3AF]">
+              <div className="text-[#A0A0A0]">
                 Click <strong className="text-[#F59E0B]">Debug</strong> to run grounded analysis with real execution evidence.
               </div>
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                  <span className="rounded border border-[#262A33] bg-[#0F1115] px-2 py-0.5 text-[#F3F4F6]">
+                  <span className="rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 py-0.5 text-[#F2F2F2]">
                     Provider: {debugResult.provider_used}
                   </span>
-                  <span className="text-[#9CA3AF]">{debugResult.summary}</span>
+                  <span className="text-[#A0A0A0]">{debugResult.summary}</span>
                 </div>
                 {debugResult.uncertainty_notes.map((note, idx) => (
-                  <div key={idx} className="rounded border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-2 text-[11px] text-[#F59E0B]">
+                  <div key={idx} className="rounded-lg border border-[#F59E0B]/35 bg-[#F59E0B]/[0.06] p-2.5 text-[11px] text-[#F59E0B]">
                     {note}
                   </div>
                 ))}
                 {debugResult.issues.map((issue) => (
-                  <div key={issue.issue_id} className="rounded border border-[#262A33] bg-[#0F1115] p-2.5 space-y-1">
+                  <div key={issue.issue_id} className="rounded-lg border border-white/[0.09] bg-white/[0.025] p-3 space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[#F3F4F6]">{issue.title}</span>
-                      <span className="text-[11px] text-[#9CA3AF]">
+                      <span className="font-semibold text-[#F2F2F2]">{issue.title}</span>
+                      <span className="text-[11px] text-[#707070]">
                         Confidence: {Math.round(issue.confidence * 100)}%
                       </span>
                     </div>
-                    <div className="text-[#9CA3AF]">Why: {issue.why_it_occurs}</div>
+                    <div className="text-[#A0A0A0]">Why: {issue.why_it_occurs}</div>
                     <div className="text-[#10B981]">Suggestion: {issue.suggested_correction}</div>
                     {issue.supporting_evidence.length > 0 && (
-                      <div className="font-mono text-[11px] text-[#9CA3AF] pt-1 border-t border-[#262A33]">
+                      <div className="font-mono text-[11px] text-[#707070] pt-1 border-t border-white/[0.07]">
                         Evidence: {issue.supporting_evidence.join(' | ')}
                       </div>
                     )}
@@ -374,24 +374,24 @@ export const ConsolePanel: React.FC<ConsolePanelProps> = ({ height = 260 }) => {
         )}
 
         {consoleTab === 'tests' && (
-          <div className="space-y-2 font-sans">
+          <div className="space-y-2.5 font-sans">
             {!verifyResult ? (
-              <div className="text-[#9CA3AF]">
-                Use <strong className="text-[#10B981]">AI Fix</strong> → <strong>Run &amp; Verify</strong> to execute real sandbox verification tests.
+              <div className="text-[#A0A0A0]">
+                Use <strong className="text-[#F2F2F2]">AI Fix</strong> → <strong>Run &amp; Verify</strong> to execute real sandbox verification tests.
               </div>
             ) : (
               <>
                 <div className="flex items-center gap-2">
-                  <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${statusColor(verifyResult.verification_status)}`}>
+                  <span className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${statusColor(verifyResult.verification_status)}`}>
                     {verifyResult.verification_status}
                   </span>
-                  <span className="text-[#F3F4F6]">{verifyResult.verdict_explanation}</span>
+                  <span className="text-[#F2F2F2]">{verifyResult.verdict_explanation}</span>
                 </div>
                 {verifyResult.test_outcomes.map((o, idx) => (
-                  <div key={idx} className="rounded border border-[#262A33] bg-[#0F1115] p-2 flex items-center justify-between">
+                  <div key={idx} className="rounded-lg border border-white/[0.09] bg-white/[0.025] p-2.5 flex items-center justify-between">
                     <div>
-                      <div className="font-semibold text-[#F3F4F6]">{o.name}</div>
-                      <div className="text-[11px] text-[#9CA3AF]">{o.reason}</div>
+                      <div className="font-semibold text-[#F2F2F2]">{o.name}</div>
+                      <div className="text-[11px] text-[#A0A0A0]">{o.reason}</div>
                     </div>
                     <span className={o.passed ? 'text-[#10B981] font-semibold' : 'text-[#EF4444] font-semibold'}>
                       {o.passed ? 'PASS' : 'FAIL'}

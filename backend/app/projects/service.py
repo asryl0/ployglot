@@ -18,11 +18,13 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.execution.adapters import ADAPTERS
+from app.execution.sandbox import resolve_active_sandbox_mode
 from app.logging_config import audit_log
 from app.models.common import ErrorCategory, StructuredError
 from app.models.execution import ExecutionResultResponse, JobState
 from app.models.languages import AvailabilityStatus
 from app.registry.languages import language_registry
+from app.security.code_guard import inspect_source_for_sandbox_escape
 
 MAX_ARCHIVE_FILES = 150
 MAX_UNCOMPRESSED_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -100,6 +102,7 @@ def extract_zip_safely(raw_bytes: bytes) -> tuple[list[dict[str, str]], list[str
     files: list[dict[str, str]] = []
     warnings: list[str] = []
     total_uncompressed = 0
+    actual_total = 0
 
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw_bytes))
@@ -147,7 +150,19 @@ def extract_zip_safely(raw_bytes: bytes) -> tuple[list[dict[str, str]], list[str
             rel = raw_name[len(strip_prefix):] if (strip_prefix and raw_name.startswith(strip_prefix)) else raw_name
             norm_path = normalize_relative_path(rel)
 
-            data = zf.read(info)
+            # Bounded read prevents spoofed ZIP headers from triggering memory exhaustion (zip bombs)
+            try:
+                with zf.open(info) as zstream:
+                    data = zstream.read(MAX_SINGLE_FILE_BYTES + 1)
+            except zipfile.BadZipFile as exc:
+                raise ValueError(f"Corrupted or tampered ZIP entry '{raw_name}': {exc}") from exc
+            if len(data) > MAX_SINGLE_FILE_BYTES:
+                warnings.append(f"Skipped oversized file (>{MAX_SINGLE_FILE_BYTES} bytes): {raw_name}")
+                continue
+            actual_total += len(data)
+            if actual_total > MAX_UNCOMPRESSED_BYTES:
+                raise ValueError("Archive expanded size exceeds maximum limit (10 MB).")
+
             if b"\x00" in data:
                 warnings.append(f"Skipped binary file: {norm_path}")
                 continue
@@ -298,6 +313,35 @@ async def execute_project_files(
 
     entry_file = file_map[norm_entry]
     lang = (language_id or entry_file.get("language_id") or infer_file_language(norm_entry)).lower()
+
+    # Pre-flight sandbox escape inspection across ALL project files before materializing or executing
+    sandbox_mode = resolve_active_sandbox_mode()
+    for rel_path, fdata in file_map.items():
+        file_lang = (fdata.get("language_id") or infer_file_language(rel_path) or lang).lower()
+        violation = inspect_source_for_sandbox_escape(file_lang, fdata.get("content", ""), sandbox_mode)
+        if not violation and file_lang != lang:
+            violation = inspect_source_for_sandbox_escape(lang, fdata.get("content", ""), sandbox_mode)
+        if violation:
+            return ExecutionResultResponse(
+                job_id=job_id,
+                source_revision_id=entry_file.get("revision_id", "project"),
+                language_id=lang,
+                filename=norm_entry,
+                status=JobState.FAILED,
+                compilation_status="SKIPPED",
+                runtime_status="SKIPPED",
+                stderr=f"Blocked by sandbox security policy in '{rel_path}': {violation}",
+                error_category=ErrorCategory.VALIDATION_ERROR,
+                error=StructuredError(
+                    category=ErrorCategory.VALIDATION_ERROR,
+                    message=f"Execution blocked by sandbox security policy in '{rel_path}': {violation}",
+                    job_id=job_id,
+                    recovery_guidance="Remove restricted OS, network, or host-filesystem operations and re-run.",
+                ),
+                submitted_at=now,
+                completed_at=now,
+            )
+
     spec = language_registry.get(lang)
     adapter = ADAPTERS.get(lang)
 

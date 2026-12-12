@@ -13,10 +13,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-from app.execution.sandbox import _kill_process_tree, _sanitized_env
+from app.execution.sandbox import _kill_process_tree, _sanitized_env, resolve_active_sandbox_mode
 from app.logging_config import audit_log
 from app.projects.service import normalize_relative_path
 from app.registry.languages import resolve_python_executable
+from app.security.code_guard import inspect_source_for_sandbox_escape
 
 SESSION_TTL_SEC = 300.0
 MAX_SESSIONS = 20
@@ -71,8 +72,7 @@ class DebuggerSessionManager:
         for sid in list(self._sessions.keys()):
             sess = self._sessions[sid]
             if (now - sess.last_activity) > SESSION_TTL_SEC or sess.status == "TERMINATED":
-                if (now - sess.last_activity) > SESSION_TTL_SEC:
-                    self.stop_session(sid, sess.owner_id, force=True)
+                self.stop_session(sid, sess.owner_id, force=True)
 
     def _read_event(self, proc: subprocess.Popen, timeout_sec: float = 8.0) -> dict[str, Any]:
         result: list[str] = []
@@ -120,52 +120,82 @@ class DebuggerSessionManager:
             oldest = min(self._sessions.values(), key=lambda s: s.last_activity)
             self.stop_session(oldest.session_id, oldest.owner_id, force=True)
 
+        sandbox_mode = resolve_active_sandbox_mode()
+        for f in files:
+            violation = inspect_source_for_sandbox_escape(lang, f.get("content", ""), sandbox_mode)
+            if violation:
+                raise ValueError(f"Blocked by sandbox security policy: {violation}")
+
         sid = f"dbg_{uuid.uuid4().hex[:10]}"
         workdir = Path(tempfile.mkdtemp(prefix=f"codepilot_dbg_{sid}_"))
-        norm_entry = normalize_relative_path(entry_file)
+        proc: Optional[subprocess.Popen] = None
+        try:
+            norm_entry = normalize_relative_path(entry_file)
 
-        for f in files:
-            rel = normalize_relative_path(f["path"])
-            dest = (workdir / rel).resolve()
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(f["content"], encoding="utf-8")
+            for f in files:
+                rel = normalize_relative_path(f["path"])
+                dest = (workdir / rel).resolve()
+                if not str(dest).startswith(str(workdir.resolve())):
+                    raise ValueError(f"Unsafe debug file path: {f['path']}")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(f["content"], encoding="utf-8")
 
-        py = resolve_python_executable()
-        worker = Path(__file__).resolve().parent / "python_dap_worker.py"
-        env = _sanitized_env(workdir)
+            py = resolve_python_executable()
+            worker = Path(__file__).resolve().parent / "python_dap_worker.py"
+            env = _sanitized_env(workdir)
 
-        proc = subprocess.Popen(
-            [py, "-u", "-B", str(worker), str(workdir), norm_entry],
-            cwd=str(workdir),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            env=env,
-        )
+            proc = subprocess.Popen(
+                [py, "-u", "-B", str(worker), str(workdir), norm_entry],
+                cwd=str(workdir),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                env=env,
+            )
 
-        bp_map = breakpoints or {}
-        assert proc.stdin is not None
-        proc.stdin.write(json.dumps({"breakpoints": bp_map, "stop_on_entry": stop_on_entry}) + "\n")
-        proc.stdin.flush()
+            bp_map = breakpoints or {}
+            assert proc.stdin is not None
+            proc.stdin.write(json.dumps({"breakpoints": bp_map, "stop_on_entry": stop_on_entry}) + "\n")
+            proc.stdin.flush()
 
-        first_ev = self._read_event(proc)
-        status = "TERMINATED" if first_ev.get("event") == "terminated" else "PAUSED"
+            first_ev = self._read_event(proc)
+            status = "TERMINATED" if first_ev.get("event") == "terminated" else "PAUSED"
 
-        sess = DebugSession(
-            session_id=sid,
-            owner_id=owner_id,
-            language_id=lang,
-            entry_file=norm_entry,
-            source_revision_id=source_revision_id,
-            workdir=workdir,
-            proc=proc,
-            breakpoints=bp_map,
-            history=[first_ev],
-            current_state=first_ev,
-            status=status,
-        )
+            sess = DebugSession(
+                session_id=sid,
+                owner_id=owner_id,
+                language_id=lang,
+                entry_file=norm_entry,
+                source_revision_id=source_revision_id,
+                workdir=workdir,
+                proc=proc,
+                breakpoints=bp_map,
+                history=[first_ev],
+                current_state=first_ev,
+                status=status,
+            )
+        except Exception:
+            if proc is not None:
+                try:
+                    if proc.poll() is None:
+                        _kill_process_tree(proc.pid)
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+                for stream in (proc.stdin, proc.stdout, proc.stderr):
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except Exception:
+                            pass
+            shutil.rmtree(workdir, ignore_errors=True)
+            raise
+
         self._sessions[sid] = sess
         audit_log("debug_session_started", session_id=sid, owner_id=owner_id, entry_file=norm_entry)
 
@@ -229,6 +259,16 @@ class DebuggerSessionManager:
                 _kill_process_tree(sess.proc.pid)
         except Exception:
             pass
+        try:
+            sess.proc.wait(timeout=2)
+        except Exception:
+            pass
+        for stream in (sess.proc.stdin, sess.proc.stdout, sess.proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
         shutil.rmtree(sess.workdir, ignore_errors=True)
 
     def _format_response(self, sess: DebugSession) -> dict[str, Any]:

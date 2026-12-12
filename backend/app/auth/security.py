@@ -12,8 +12,11 @@ from fastapi import Depends, Header, HTTPException
 from pydantic import BaseModel
 
 from app.db.database import get_conn
+from app.security.hardening import hash_session_token
 
 PBKDF2_ITERATIONS = 120_000
+# Precomputed dummy hash to prevent user-enumeration timing side channels
+_DUMMY_PASSWORD_HASH = "pbkdf2_sha256$120000$00000000000000000000000000000000$" + ("0" * 64)
 
 
 class AuthenticatedUser(BaseModel):
@@ -40,20 +43,24 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def create_session_token(user_id: str, ttl_hours: int = 72) -> tuple[str, str]:
-    token = secrets.token_urlsafe(32)
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hash_session_token(raw_token)
     now = datetime.now(timezone.utc)
+    now_iso = now.isoformat()
     expires = now + timedelta(hours=ttl_hours)
     with get_conn() as conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now_iso,))
         conn.execute(
             "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-            (token, user_id, now.isoformat(), expires.isoformat()),
+            (token_hash, user_id, now_iso, expires.isoformat()),
         )
-    return token, expires.isoformat()
+    return raw_token, expires.isoformat()
 
 
 def get_user_by_token(token: Optional[str]) -> Optional[AuthenticatedUser]:
     if not token:
         return None
+    token_hash = hash_session_token(token)
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_conn() as conn:
         row = conn.execute(
@@ -63,12 +70,12 @@ def get_user_by_token(token: Optional[str]) -> Optional[AuthenticatedUser]:
             JOIN users u ON u.id = s.user_id
             WHERE s.token = ?
             """,
-            (token,),
+            (token_hash,),
         ).fetchone()
         if not row:
             return None
         if row["expires_at"] < now_iso:
-            conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            conn.execute("DELETE FROM sessions WHERE token = ?", (token_hash,))
             return None
         return AuthenticatedUser(id=row["id"], username=row["username"], email=row["email"])
 

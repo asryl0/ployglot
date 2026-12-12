@@ -13,6 +13,12 @@ import {
   ArrowUpFromLine,
   Square,
   Upload,
+  Download,
+  Link2,
+  Unlink,
+  Copy,
+  Check,
+  Loader2,
   LogOut,
   RotateCcw,
 } from 'lucide-react';
@@ -27,8 +33,23 @@ interface AdvancedWorkspaceModalProps {
 }
 
 export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ open, onClose }) => {
-  const { files, activeFileId, createFile, updateActiveContent, setFocusBanner, setExecutionResult, setConsoleTab } =
-    useIdeStore();
+  const {
+    files,
+    activeFileId,
+    activeProjectId,
+    activeProjectName,
+    setActiveProject,
+    updateFileRevision,
+    replaceProjectFiles,
+    updateActiveContent,
+    setFocusBanner,
+    setExecutionResult,
+    setConsoleTab,
+    authUser,
+    setAuthUser,
+    setOnlineCollaborators,
+    setView,
+  } = useIdeStore();
   const activeFile = files.find((f) => f.id === activeFileId) || files[0];
 
   const [tab, setTab] = useState<HubTab>('projects');
@@ -36,14 +57,17 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Auth & Persistent Projects state
-  const [user, setUser] = useState<{ id: string; username: string; email: string } | null>(null);
+  const [user, setUser] = useState<{ id: string; username: string; email: string } | null>(authUser);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [projects, setProjects] = useState<Array<Record<string, unknown>>>([]);
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [newProjName, setNewProjName] = useState('My CodePilot Project');
+  const [newProjName, setNewProjName] = useState('My POLYGLOT Project');
+  const [isExportingZip, setIsExportingZip] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [copiedShare, setCopiedShare] = useState(false);
 
   // Debugger state
   const [dbgSession, setDbgSession] = useState<Record<string, unknown> | null>(null);
@@ -67,21 +91,30 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
   const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
 
   useEffect(() => {
+    setUser(authUser);
+  }, [authUser]);
+
+  useEffect(() => {
     if (!open) return;
     if (getAuthToken()) {
       api
         .me()
         .then((u) => {
           setUser(u);
+          setAuthUser(u);
           return api.listProjects();
         })
         .then((r) => setProjects(r.projects))
         .catch(() => {
-          setAuthToken(null);
-          setUser(null);
+          /* preserve session on transient errors; 401 handled globally */
         });
     }
-  }, [open]);
+  }, [open, setAuthUser]);
+
+  useEffect(() => {
+    setShareUrl(null);
+    setCopiedShare(false);
+  }, [activeProjectId]);
 
   if (!open) return null;
 
@@ -100,6 +133,7 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
           : await api.login({ username_or_email: username, password });
       setAuthToken(res.token);
       setUser(res.user);
+      setAuthUser(res.user);
       const list = await api.listProjects();
       setProjects(list.projects);
       setStatusMsg(`Signed in as ${res.user.username}`);
@@ -109,11 +143,16 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
   };
 
   const handleLogout = () => {
+    void api.logout().catch(() => {});
     setAuthToken(null);
     setUser(null);
+    setAuthUser(null);
     setProjects([]);
-    setActiveProjectId(null);
+    setActiveProject(null, null);
+    setOnlineCollaborators([]);
     setStatusMsg('Signed out.');
+    onClose();
+    setView('login');
   };
 
   const handleSaveWorkspaceAsProject = async () => {
@@ -124,10 +163,20 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
         files: files.map((f) => ({ path: f.filename, content: f.content, language_id: f.languageId })),
       });
       const proj = created.project as Record<string, unknown>;
-      setActiveProjectId(String(proj.id));
+      const projId = String(proj.id);
+      const projName = String(proj.name || newProjName);
+      setActiveProject(projId, projName);
+      const serverFiles = (created.files as Array<Record<string, string>>) || [];
+      const currentFiles = useIdeStore.getState().files;
+      for (const sf of serverFiles) {
+        const match = currentFiles.find((f) => f.filename === sf.path);
+        if (match && sf.revision_id) {
+          updateFileRevision(match.id, sf.revision_id);
+        }
+      }
       const list = await api.listProjects();
       setProjects(list.projects);
-      setStatusMsg(`Saved persistent project '${proj.name}' (${proj.id})`);
+      setStatusMsg(`Saved persistent project '${projName}' (${projId})`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save project');
     }
@@ -141,14 +190,23 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
     try {
       const res = await api.uploadProjectZip(file);
       const proj = res.project as Record<string, unknown>;
+      const projId = String(proj.id);
+      const projName = String(proj.name || file.name);
       const uploadedFiles = (res.files as Array<Record<string, string>>) || [];
-      setActiveProjectId(String(proj.id));
-      for (const uf of uploadedFiles) {
-        createFile(uf.path, uf.language_id || 'python', uf.content);
+      setActiveProject(projId, projName);
+      if (uploadedFiles.length > 0) {
+        replaceProjectFiles(
+          uploadedFiles.map((uf) => ({
+            filename: uf.path,
+            languageId: uf.language_id || 'python',
+            content: uf.content,
+            serverRevisionId: uf.revision_id,
+          }))
+        );
       }
       const list = await api.listProjects();
       setProjects(list.projects);
-      setStatusMsg(`Uploaded ZIP '${proj.name}' with ${uploadedFiles.length} file(s).`);
+      setStatusMsg(`Uploaded ZIP '${projName}' with ${uploadedFiles.length} file(s).`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ZIP upload failed');
     }
@@ -158,16 +216,25 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
     clearAlerts();
     try {
       const data = await api.getProject(pid);
-      setActiveProjectId(pid);
+      const proj = (data.project as Record<string, unknown>) || {};
+      const projName = String(proj.name || pid);
+      setActiveProject(pid, projName);
       const pfiles = (data.files as Array<Record<string, string>>) || [];
-      for (const pf of pfiles) {
-        createFile(pf.path, pf.language_id || 'python', pf.content);
+      if (pfiles.length > 0) {
+        replaceProjectFiles(
+          pfiles.map((pf) => ({
+            filename: pf.path,
+            languageId: pf.language_id || 'python',
+            content: pf.content,
+            serverRevisionId: pf.revision_id,
+          }))
+        );
       }
       const snaps = await api.listSnapshots(pid);
       setSnapshots(snaps.snapshots);
       const c = await api.listCollaborators(pid);
       setCollabs(c);
-      setStatusMsg(`Loaded project (${pfiles.length} files).`);
+      setStatusMsg(`Loaded project '${projName}' (${pfiles.length} files).`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load project');
     }
@@ -183,6 +250,80 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
       onClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Project execution failed');
+    }
+  };
+
+  const handleExportZip = async () => {
+    if (!activeProjectId || isExportingZip) return;
+    clearAlerts();
+    setIsExportingZip(true);
+    try {
+      await api.downloadProjectZip(activeProjectId, activeProjectName || undefined);
+      setStatusMsg(`Exported '${activeProjectName || activeProjectId}' as ZIP archive.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to export project ZIP');
+    } finally {
+      setIsExportingZip(false);
+    }
+  };
+
+  const handleCreateShareLink = async () => {
+    if (!activeProjectId || isSharing) return;
+    clearAlerts();
+    setIsSharing(true);
+    try {
+      const res = await api.createShareLink(activeProjectId);
+      const rawUrl = typeof res.share_url === 'string' && res.share_url
+        ? res.share_url
+        : typeof res.url === 'string' && res.url
+        ? res.url
+        : '';
+      const token = typeof res.share_token === 'string' && res.share_token
+        ? res.share_token
+        : typeof res.token === 'string' && res.token
+        ? res.token
+        : '';
+      const resolvedUrl = rawUrl
+        ? rawUrl.startsWith('http://') || rawUrl.startsWith('https://')
+          ? rawUrl
+          : `${window.location.origin}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`
+        : token
+        ? `${window.location.origin}/api/projects/shared/${encodeURIComponent(token)}`
+        : `${window.location.origin}/api/projects/${encodeURIComponent(activeProjectId)}/share-link`;
+      setShareUrl(resolvedUrl);
+      setCopiedShare(false);
+      setStatusMsg('Read-only share link created.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create share link');
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
+  const handleRevokeShareLink = async () => {
+    if (!activeProjectId || isSharing) return;
+    clearAlerts();
+    setIsSharing(true);
+    try {
+      await api.revokeShareLink(activeProjectId);
+      setShareUrl(null);
+      setCopiedShare(false);
+      setStatusMsg('Read-only share link revoked.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to revoke share link');
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
+  const handleCopyShareUrl = async () => {
+    if (!shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2000);
+    } catch {
+      setErrorMsg('Unable to copy to clipboard. Please copy the URL manually.');
     }
   };
 
@@ -280,25 +421,25 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="flex h-[88vh] w-full max-w-5xl flex-col rounded border border-[#262A33] bg-[#181B20] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+      <div className="flex h-[88vh] w-full max-w-5xl flex-col rounded-xl border border-white/[0.12] bg-[#101010]/95 backdrop-blur-xl shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#262A33] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-white/[0.09] px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <h2 className="text-sm font-bold text-[#F3F4F6]">CODEPILOT Engineering Hub</h2>
+            <h2 className="text-sm font-semibold tracking-wide text-[#F2F2F2]">POLYGLOT Engineering Hub</h2>
             {user && (
-              <span className="rounded border border-[#10B981]/40 bg-[#10B981]/10 px-2 py-0.5 text-[11px] text-[#10B981]">
+              <span className="rounded-full border border-white/[0.14] bg-white/[0.04] px-2.5 py-0.5 text-[11px] text-[#F2F2F2]">
                 {user.username}
               </span>
             )}
           </div>
-          <button onClick={onClose} className="rounded p-1 text-[#9CA3AF] hover:bg-[#262A33] hover:text-[#F3F4F6]">
+          <button onClick={onClose} className="rounded-lg p-1 text-[#A0A0A0] hover:bg-white/[0.07] hover:text-[#F2F2F2]">
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-[#262A33] px-3 bg-[#0F1115]">
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-white/[0.09] px-3.5 bg-[#080808]/85">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -306,8 +447,8 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
                 setTab(t.id);
                 clearAlerts();
               }}
-              className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium whitespace-nowrap ${
-                tab === t.id ? 'border-[#10B981] text-[#F3F4F6]' : 'border-transparent text-[#9CA3AF] hover:text-[#F3F4F6]'
+              className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                tab === t.id ? 'border-white/75 text-[#F2F2F2]' : 'border-transparent text-[#707070] hover:text-[#F2F2F2]'
               }`}
             >
               {t.icon}
@@ -363,7 +504,7 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Password (min 6 chars)"
+                    placeholder="Password (min 8 chars, A-z, 0-9, symbol)"
                     className="w-full rounded border border-[#262A33] bg-[#181B20] px-2.5 py-1.5 text-[#F3F4F6]"
                     required
                   />
@@ -392,18 +533,85 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
                         <input type="file" accept=".zip" className="hidden" onChange={handleZipUpload} />
                       </label>
                       {activeProjectId && (
-                        <button
-                          onClick={handleRunProject}
-                          className="inline-flex items-center gap-1 rounded border border-[#10B981] px-3 py-1 font-semibold text-[#10B981]"
-                        >
-                          <Play className="h-3 w-3" /> Run Active Project
-                        </button>
+                        <>
+                          <button
+                            onClick={handleRunProject}
+                            className="inline-flex items-center gap-1 rounded border border-[#10B981] px-3 py-1 font-semibold text-[#10B981] hover:bg-[#10B981]/15"
+                          >
+                            <Play className="h-3 w-3" /> Run Active Project
+                          </button>
+                          <button
+                            onClick={() => void handleExportZip()}
+                            disabled={isExportingZip}
+                            className="inline-flex items-center gap-1.5 rounded border border-[#262A33] bg-[#181B20] px-3 py-1 font-semibold text-[#F3F4F6] hover:border-[#10B981] hover:text-[#10B981] disabled:opacity-50"
+                          >
+                            {isExportingZip ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#10B981]" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5 text-[#10B981]" />
+                            )}
+                            <span>Export ZIP</span>
+                          </button>
+                          <button
+                            onClick={() => void handleCreateShareLink()}
+                            disabled={isSharing}
+                            className="inline-flex items-center gap-1.5 rounded border border-[#F59E0B]/60 bg-[#F59E0B]/10 px-3 py-1 font-semibold text-[#F59E0B] hover:bg-[#F59E0B]/20 disabled:opacity-50"
+                          >
+                            {isSharing ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Link2 className="h-3.5 w-3.5" />
+                            )}
+                            <span>{shareUrl ? 'Regenerate Share Link' : 'Share Link'}</span>
+                          </button>
+                        </>
                       )}
                     </div>
                     <button onClick={handleLogout} className="inline-flex items-center gap-1 text-[#9CA3AF] hover:text-[#EF4444]">
                       <LogOut className="h-3.5 w-3.5" /> Sign Out
                     </button>
                   </div>
+
+                  {activeProjectId && shareUrl && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#10B981]/40 bg-[#0F1115] p-3">
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <div className="flex items-center gap-2">
+                          <span className="rounded border border-[#10B981]/40 bg-[#10B981]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#10B981]">
+                            Read-Only Share Link
+                          </span>
+                          <span className="text-[11px] text-[#9CA3AF]">
+                            Anyone with this URL can inspect the project in read-only mode.
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          readOnly
+                          value={shareUrl}
+                          onFocus={(e) => e.currentTarget.select()}
+                          className="w-full rounded border border-[#262A33] bg-[#121212] px-2.5 py-1 font-mono text-[11px] text-[#F3F4F6] focus:border-[#10B981] focus:outline-none"
+                        />
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyShareUrl()}
+                          className="inline-flex items-center gap-1 rounded border border-[#10B981] bg-[#10B981] px-2.5 py-1 text-[11px] font-semibold text-[#0F1115] hover:opacity-90"
+                        >
+                          {copiedShare ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                          <span>{copiedShare ? 'Copied' : 'Copy URL'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRevokeShareLink()}
+                          disabled={isSharing}
+                          className="inline-flex items-center gap-1 rounded border border-[#EF4444]/60 bg-[#EF4444]/10 px-2.5 py-1 text-[11px] font-semibold text-[#EF4444] hover:bg-[#EF4444]/20 disabled:opacity-50"
+                        >
+                          <Unlink className="h-3.5 w-3.5" />
+                          <span>Revoke</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="space-y-1.5">
                     <div className="font-semibold text-[#9CA3AF]">Your Projects ({projects.length})</div>
@@ -611,10 +819,15 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
                     />
                     <button
                       onClick={async () => {
-                        await api.createSnapshot(activeProjectId, { label: snapLabel });
-                        const s = await api.listSnapshots(activeProjectId);
-                        setSnapshots(s.snapshots);
-                        setStatusMsg(`Created snapshot '${snapLabel}'.`);
+                        clearAlerts();
+                        try {
+                          await api.createSnapshot(activeProjectId, { label: snapLabel });
+                          const s = await api.listSnapshots(activeProjectId);
+                          setSnapshots(s.snapshots);
+                          setStatusMsg(`Created snapshot '${snapLabel}'.`);
+                        } catch (err) {
+                          setErrorMsg(err instanceof Error ? err.message : 'Failed to create snapshot');
+                        }
                       }}
                       className="rounded bg-[#10B981] px-3 py-1 font-semibold text-[#0F1115]"
                     >
@@ -632,8 +845,13 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
                       <div className="flex items-center gap-2">
                         <button
                           onClick={async () => {
-                            const d = await api.compareSnapshots(activeProjectId, String(s.id), 'CURRENT');
-                            setDiffResult(d);
+                            clearAlerts();
+                            try {
+                              const d = await api.compareSnapshots(activeProjectId, String(s.id), 'CURRENT');
+                              setDiffResult(d);
+                            } catch (err) {
+                              setErrorMsg(err instanceof Error ? err.message : 'Failed to compare snapshot');
+                            }
                           }}
                           className="rounded border border-[#262A33] px-2 py-1 text-[#F3F4F6] hover:border-[#10B981]"
                         >
@@ -641,9 +859,14 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
                         </button>
                         <button
                           onClick={async () => {
-                            await api.restoreSnapshot(activeProjectId, String(s.id));
-                            await handleOpenProject(activeProjectId);
-                            setStatusMsg(`Restored '${s.label}' (pre-restore backup saved).`);
+                            clearAlerts();
+                            try {
+                              await api.restoreSnapshot(activeProjectId, String(s.id));
+                              await handleOpenProject(activeProjectId);
+                              setStatusMsg(`Restored '${s.label}' (pre-restore backup saved).`);
+                            } catch (err) {
+                              setErrorMsg(err instanceof Error ? err.message : 'Failed to restore snapshot');
+                            }
                           }}
                           className="inline-flex items-center gap-1 rounded border border-[#F59E0B] px-2 py-1 text-[#F59E0B]"
                         >
@@ -761,9 +984,14 @@ export const AdvancedWorkspaceModal: React.FC<AdvancedWorkspaceModalProps> = ({ 
                       </span>
                       <button
                         onClick={async () => {
-                          await api.revokeCollaborator(activeProjectId, String(c.user_id));
-                          setCollabs(await api.listCollaborators(activeProjectId));
-                          setStatusMsg('Access revoked.');
+                          clearAlerts();
+                          try {
+                            await api.revokeCollaborator(activeProjectId, String(c.user_id));
+                            setCollabs(await api.listCollaborators(activeProjectId));
+                            setStatusMsg('Access revoked.');
+                          } catch (err) {
+                            setErrorMsg(err instanceof Error ? err.message : 'Failed to revoke collaborator');
+                          }
                         }}
                         className="text-[#EF4444] hover:underline"
                       >

@@ -68,31 +68,31 @@ const FunnyFlowNode: React.FC<NodeProps<CustomFlowNode>> = ({ data }) => {
 
   return (
     <div
-      className={`w-72 rounded-md border-2 bg-[#181B20] p-3 shadow-lg transition-colors ${st.border} ${
-        data.selected ? 'ring-2 ring-[#F59E0B]' : ''
+      className={`w-72 rounded-xl border bg-[#101010]/90 backdrop-blur-md p-3.5 shadow-xl transition-colors ${st.border} ${
+        data.selected ? 'ring-1 ring-white/60' : ''
       }`}
     >
-      <Handle type="target" position={Position.Top} className="!bg-[#9CA3AF] !border-[#0F1115]" />
+      <Handle type="target" position={Position.Top} className="!bg-[#A0A0A0] !border-[#080808]" />
 
       <div className="flex items-center justify-between gap-2 mb-1">
-        <span className="font-mono text-[10px] uppercase tracking-wider text-[#9CA3AF]">
+        <span className="font-mono text-[10px] uppercase tracking-wider text-[#707070]">
           {n.node_type} · L{n.line_start}
           {n.line_end !== n.line_start ? `-${n.line_end}` : ''}
         </span>
-        <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${st.badgeBg} ${st.badgeText}`}>
+        <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${st.badgeBg} ${st.badgeText}`}>
           {n.state}
         </span>
       </div>
 
-      <div className="font-mono text-xs font-semibold text-[#F3F4F6] truncate">{n.label}</div>
+      <div className="font-mono text-xs font-semibold text-[#F2F2F2] truncate">{n.label}</div>
 
-      <div className="mt-1.5 flex items-start gap-1.5 text-[11px] italic text-[#F59E0B]">
-        <Sparkles className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+      <div className="mt-1.5 flex items-start gap-1.5 text-[11px] italic text-[#A0A0A0]">
+        <Sparkles className="h-3.5 w-3.5 shrink-0 mt-0.5 text-[#F59E0B]" />
         <span>"{n.funny_caption}"</span>
       </div>
 
       {!data.collapsed && n.code_snippet && (
-        <pre className="mt-2 rounded bg-[#121212] border border-[#262A33] px-2 py-1 font-mono text-[10px] text-[#9CA3AF] overflow-hidden text-ellipsis whitespace-pre">
+        <pre className="mt-2 rounded-lg bg-[#080808]/90 border border-white/[0.08] px-2.5 py-1.5 font-mono text-[10px] text-[#A0A0A0] overflow-hidden text-ellipsis whitespace-pre">
           {n.code_snippet}
         </pre>
       )}
@@ -103,7 +103,7 @@ const FunnyFlowNode: React.FC<NodeProps<CustomFlowNode>> = ({ data }) => {
         </div>
       )}
 
-      <Handle type="source" position={Position.Bottom} className="!bg-[#10B981] !border-[#0F1115]" />
+      <Handle type="source" position={Position.Bottom} className="!bg-[#F2F2F2] !border-[#080808]" />
     </div>
   );
 };
@@ -175,24 +175,24 @@ export const FlowchartView: React.FC<FlowchartViewProps> = ({ onRefreshFlowchart
   }, [flowchart]);
 
   return (
-    <div className="flex h-screen flex-col bg-[#0F1115] text-[#F3F4F6]">
+    <div className="ide-fluted-bg flex h-screen flex-col text-[#F2F2F2]">
       {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262A33] bg-[#181B20] px-4 py-2.5">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.09] bg-[#101010]/85 backdrop-blur-xl px-4 py-2.5">
         <div className="flex items-center gap-3">
           <button
             onClick={() => setView('ide')}
-            className="inline-flex items-center gap-1.5 rounded border border-[#262A33] bg-[#0F1115] px-3 py-1.5 text-xs font-semibold text-[#F3F4F6] hover:border-[#10B981] hover:text-[#10B981]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 text-xs font-medium text-[#F2F2F2] hover:border-white/25 hover:bg-white/[0.07]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Code</span>
           </button>
 
           <div>
-            <div className="text-sm font-bold text-[#F3F4F6]">
-              Funny Visual Flowchart — {activeFile?.filename}
+            <div className="text-sm font-semibold text-[#F2F2F2]">
+              Visual Flowchart — {activeFile?.filename}
             </div>
-            <div className="text-[11px] text-[#9CA3AF]">
-              Mode: <strong className="text-[#10B981]">{flowchart?.representation_mode || 'STATIC_ANALYSIS'}</strong> · Revision:{' '}
+            <div className="text-[11px] text-[#A0A0A0]">
+              Mode: <strong className="text-[#F2F2F2]">{flowchart?.representation_mode || 'STATIC_ANALYSIS'}</strong> · Revision:{' '}
               <span className="font-mono">{flowchart?.source_revision_id.slice(-10) || '—'}</span>
             </div>
           </div>
@@ -200,16 +200,16 @@ export const FlowchartView: React.FC<FlowchartViewProps> = ({ onRefreshFlowchart
 
         <div className="flex items-center gap-2">
           {/* Legend */}
-          <div className="hidden xl:flex items-center gap-2 text-[10px] font-semibold mr-2">
-            <span className="rounded border border-[#262A33] bg-[#181B20] px-2 py-0.5 text-[#9CA3AF]">BROKEN_DOWN</span>
-            <span className="rounded border border-[#10B981]/50 bg-[#10B981]/10 px-2 py-0.5 text-[#10B981]">RUNNING</span>
-            <span className="rounded border border-[#F59E0B]/50 bg-[#F59E0B]/10 px-2 py-0.5 text-[#F59E0B]">STOPPED / WARNING</span>
-            <span className="rounded border border-[#EF4444]/50 bg-[#EF4444]/10 px-2 py-0.5 text-[#EF4444]">ERROR</span>
+          <div className="hidden xl:flex items-center gap-2 text-[10px] font-medium mr-2">
+            <span className="rounded-md border border-white/[0.09] bg-white/[0.025] px-2 py-0.5 text-[#A0A0A0]">BROKEN_DOWN</span>
+            <span className="rounded-md border border-[#10B981]/35 bg-[#10B981]/[0.08] px-2 py-0.5 text-[#10B981]">RUNNING</span>
+            <span className="rounded-md border border-[#F59E0B]/35 bg-[#F59E0B]/[0.08] px-2 py-0.5 text-[#F59E0B]">STOPPED / WARNING</span>
+            <span className="rounded-md border border-[#EF4444]/35 bg-[#EF4444]/[0.08] px-2 py-0.5 text-[#EF4444]">ERROR</span>
           </div>
 
           <button
             onClick={() => setCollapsed((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded border border-[#262A33] bg-[#0F1115] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] hover:border-[#9CA3AF]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2.5 text-xs font-medium text-[#F2F2F2] hover:border-white/25"
             title="Expand or collapse node code snippets"
           >
             {collapsed ? <Maximize2 className="h-3.5 w-3.5" /> : <Minimize2 className="h-3.5 w-3.5" />}
@@ -219,7 +219,7 @@ export const FlowchartView: React.FC<FlowchartViewProps> = ({ onRefreshFlowchart
           <button
             onClick={onRefreshFlowchart}
             disabled={isGeneratingFlowchart}
-            className="inline-flex items-center gap-1.5 rounded border border-[#10B981] bg-[#10B981]/15 px-3 py-1.5 text-xs font-semibold text-[#10B981] hover:bg-[#10B981]/25 disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/25 bg-gradient-to-b from-white/[0.14] to-white/[0.05] px-3 text-xs font-semibold text-[#F2F2F2] hover:border-white/40 disabled:opacity-50"
           >
             {isGeneratingFlowchart ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             <span>Sync Flowchart</span>
@@ -229,7 +229,7 @@ export const FlowchartView: React.FC<FlowchartViewProps> = ({ onRefreshFlowchart
 
       {/* Stale trace warning banner */}
       {flowchart?.stale_trace_warning && (
-        <div className="flex items-center gap-2 border-b border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 py-1.5 text-xs text-[#F59E0B]">
+        <div className="flex items-center gap-2 border-b border-[#F59E0B]/35 bg-[#F59E0B]/[0.07] px-4 py-1.5 text-xs text-[#F59E0B]">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>{flowchart.stale_trace_warning}</span>
         </div>
@@ -237,7 +237,7 @@ export const FlowchartView: React.FC<FlowchartViewProps> = ({ onRefreshFlowchart
 
       {/* Main Graph + Node Details Drawer */}
       <div className="flex flex-1 min-h-0">
-        <div className="flex-1 min-w-0 bg-[#0F1115]">
+        <div className="flex-1 min-w-0 bg-[#080808]/90">
           <ReactFlow
             nodes={rfNodes}
             edges={rfEdges}
@@ -252,7 +252,7 @@ export const FlowchartView: React.FC<FlowchartViewProps> = ({ onRefreshFlowchart
               if (found) jumpToCodeFromNode(found);
             }}
           >
-            <Background color="#262A33" gap={20} />
+            <Background color="#1D1D22" gap={22} />
             <Controls />
             <MiniMap
               nodeColor={(n) => {
@@ -260,100 +260,100 @@ export const FlowchartView: React.FC<FlowchartViewProps> = ({ onRefreshFlowchart
                 if (st === 'RUNNING') return '#10B981';
                 if (st === 'ERROR') return '#EF4444';
                 if (st === 'STOPPED' || st === 'WARNING') return '#F59E0B';
-                return '#4B5563';
+                return '#52525B';
               }}
-              maskColor="rgba(15, 17, 21, 0.75)"
+              maskColor="rgba(8, 8, 8, 0.78)"
             />
           </ReactFlow>
         </div>
 
         {/* Right Node Inspector Panel */}
-        <aside className="w-80 shrink-0 border-l border-[#262A33] bg-[#181B20] p-4 flex flex-col justify-between overflow-y-auto">
+        <aside className="w-80 shrink-0 border-l border-white/[0.09] bg-[#101010]/85 backdrop-blur-md p-4 flex flex-col justify-between overflow-y-auto">
           <div className="space-y-3">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#9CA3AF]">
+            <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-[#A0A0A0]">
               Node Inspector
             </div>
 
             <div className="relative">
-              <Search className="h-3.5 w-3.5 text-[#9CA3AF] absolute left-2.5 top-2" />
+              <Search className="h-3.5 w-3.5 text-[#707070] absolute left-2.5 top-2" />
               <input
                 value={nodeQuery}
                 onChange={(e) => setNodeQuery(e.target.value)}
                 placeholder="Filter nodes by name/state..."
-                className="w-full rounded border border-[#262A33] bg-[#0F1115] pl-8 pr-2.5 py-1.5 text-xs text-[#F3F4F6] focus:border-[#10B981] focus:outline-none"
+                className="w-full rounded-lg border border-white/[0.09] bg-[#080808]/90 pl-8 pr-2.5 py-1.5 text-xs text-[#F2F2F2] placeholder-[#707070] focus:border-white/30 focus:outline-none"
               />
             </div>
 
             {nodeQuery.trim() && (
-              <div className="max-h-32 overflow-y-auto space-y-1 border-b border-[#262A33] pb-2">
+              <div className="max-h-32 overflow-y-auto space-y-1 border-b border-white/[0.09] pb-2">
                 {filteredNodes.map((n) => (
                   <button
                     key={n.id}
                     onClick={() => setSelectedFlowchartNode(n)}
-                    className="w-full text-left rounded border border-[#262A33] bg-[#0F1115] px-2 py-1 text-[11px] hover:border-[#10B981] truncate"
+                    className="w-full text-left rounded-md border border-white/[0.09] bg-[#080808]/80 px-2.5 py-1 text-[11px] hover:border-white/25 truncate"
                   >
-                    <span className="text-[#9CA3AF] mr-1">L{n.line_start}</span>
-                    <span className="font-mono text-[#F3F4F6]">{n.label}</span>
+                    <span className="text-[#707070] mr-1">L{n.line_start}</span>
+                    <span className="font-mono text-[#F2F2F2]">{n.label}</span>
                   </button>
                 ))}
                 {filteredNodes.length === 0 && (
-                  <div className="text-[11px] text-[#9CA3AF]">No matching nodes.</div>
+                  <div className="text-[11px] text-[#707070]">No matching nodes.</div>
                 )}
               </div>
             )}
 
             {!selectedFlowchartNode ? (
-              <div className="text-xs text-[#9CA3AF] space-y-2">
+              <div className="text-xs text-[#A0A0A0] space-y-2">
                 <p>Click any flowchart node to inspect its source mapping, variables, and execution evidence.</p>
                 <p>Double-click a node or click <strong>Jump to Code</strong> to highlight its exact lines in the IDE.</p>
               </div>
             ) : (
               <div className="space-y-3 text-xs">
-                <div className="rounded border border-[#262A33] bg-[#0F1115] p-3 space-y-1.5">
-                  <div className="font-mono font-bold text-[#F3F4F6]">{selectedFlowchartNode.label}</div>
-                  <div className="italic text-[#F59E0B]">"{selectedFlowchartNode.funny_caption}"</div>
+                <div className="rounded-lg border border-white/[0.09] bg-white/[0.025] p-3 space-y-1.5">
+                  <div className="font-mono font-semibold text-[#F2F2F2]">{selectedFlowchartNode.label}</div>
+                  <div className="italic text-[#A0A0A0]">"{selectedFlowchartNode.funny_caption}"</div>
                 </div>
 
-                <div className="space-y-1 text-[#9CA3AF]">
+                <div className="space-y-1 text-[#A0A0A0]">
                   <div>
-                    <strong className="text-[#F3F4F6]">State:</strong> {selectedFlowchartNode.state}
+                    <strong className="text-[#F2F2F2]">State:</strong> {selectedFlowchartNode.state}
                   </div>
                   <div>
-                    <strong className="text-[#F3F4F6]">Lines:</strong> {selectedFlowchartNode.line_start} –{' '}
+                    <strong className="text-[#F2F2F2]">Lines:</strong> {selectedFlowchartNode.line_start} –{' '}
                     {selectedFlowchartNode.line_end}
                   </div>
                   <div>
-                    <strong className="text-[#F3F4F6]">Block:</strong>{' '}
+                    <strong className="text-[#F2F2F2]">Block:</strong>{' '}
                     <span className="font-mono">{selectedFlowchartNode.block_name}</span>
                   </div>
                   <div>
-                    <strong className="text-[#F3F4F6]">Evidence:</strong> {selectedFlowchartNode.evidence_source}
+                    <strong className="text-[#F2F2F2]">Evidence:</strong> {selectedFlowchartNode.evidence_source}
                   </div>
                   <div>
-                    <strong className="text-[#F3F4F6]">Revision:</strong>{' '}
+                    <strong className="text-[#F2F2F2]">Revision:</strong>{' '}
                     <span className="font-mono">{selectedFlowchartNode.source_revision_id.slice(-12)}</span>
                   </div>
                   {selectedFlowchartNode.variables.length > 0 && (
                     <div>
-                      <strong className="text-[#F3F4F6]">Variables:</strong>{' '}
+                      <strong className="text-[#F2F2F2]">Variables:</strong>{' '}
                       <span className="font-mono">{selectedFlowchartNode.variables.join(', ')}</span>
                     </div>
                   )}
                 </div>
 
                 {selectedFlowchartNode.error_message && (
-                  <div className="rounded border border-[#EF4444]/50 bg-[#EF4444]/10 p-2 text-[#EF4444]">
+                  <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/[0.08] p-2.5 text-[#EF4444]">
                     {selectedFlowchartNode.error_message}
                   </div>
                 )}
 
-                <pre className="rounded border border-[#262A33] bg-[#121212] p-2 font-mono text-[11px] text-[#F3F4F6] whitespace-pre-wrap">
+                <pre className="rounded-lg border border-white/[0.09] bg-[#080808] p-2.5 font-mono text-[11px] text-[#F2F2F2] whitespace-pre-wrap">
                   {selectedFlowchartNode.code_snippet}
                 </pre>
 
                 <button
                   onClick={() => jumpToCodeFromNode(selectedFlowchartNode)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded bg-[#10B981] px-3 py-2 text-xs font-semibold text-[#0F1115] hover:bg-[#0EA472]"
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/25 bg-gradient-to-b from-white/[0.14] to-white/[0.05] px-3 py-2 text-xs font-semibold text-[#F2F2F2] hover:border-white/40"
                 >
                   <Crosshair className="h-3.5 w-3.5" />
                   <span>Jump to Code (Line {selectedFlowchartNode.line_start})</span>
@@ -362,7 +362,7 @@ export const FlowchartView: React.FC<FlowchartViewProps> = ({ onRefreshFlowchart
             )}
           </div>
 
-          <div className="pt-4 border-t border-[#262A33] text-[10px] text-[#9CA3AF]">
+          <div className="pt-4 border-t border-white/[0.09] text-[10px] text-[#707070]">
             {flowchart?.summary}
           </div>
         </aside>

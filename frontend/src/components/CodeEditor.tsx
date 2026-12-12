@@ -1,10 +1,16 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import type * as Monaco from 'monaco-editor';
-import { X, Crosshair } from 'lucide-react';
+import { X, Crosshair, AlignLeft, Loader2, FileCode } from 'lucide-react';
+import { api } from '../api/client';
 import { useIdeStore } from '../store/useIdeStore';
 
-export const CodeEditor: React.FC = () => {
+interface CodeEditorProps {
+  onFormat?: () => void | Promise<void>;
+  isFormatting?: boolean;
+}
+
+export const CodeEditor: React.FC<CodeEditorProps> = ({ onFormat, isFormatting: externalFormatting }) => {
   const {
     files,
     activeFileId,
@@ -12,12 +18,41 @@ export const CodeEditor: React.FC = () => {
     executionResult,
     debugResult,
     focusBanner,
+    selectFile,
+    deleteFile,
     updateActiveContent,
     setFocusBanner,
+    setToastError,
   } = useIdeStore();
+
+  const [internalFormatting, setInternalFormatting] = useState(false);
+  const isFormatting = externalFormatting ?? internalFormatting;
 
   const activeFile = files.find((f) => f.id === activeFileId) || files[0];
   const langSpec = languages.find((l) => l.id === activeFile?.languageId);
+
+  const handleFormat = async () => {
+    if (!activeFile || isFormatting) return;
+    if (onFormat) {
+      await onFormat();
+      return;
+    }
+    setInternalFormatting(true);
+    setToastError(null);
+    try {
+      const res = await api.formatCode({
+        language_id: activeFile.languageId,
+        source_code: activeFile.content,
+      });
+      if (typeof res.formatted_code === 'string') {
+        updateActiveContent(res.formatted_code);
+      }
+    } catch (err) {
+      setToastError(err instanceof Error ? err.message : 'Code formatting failed');
+    } finally {
+      setInternalFormatting(false);
+    }
+  };
 
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
@@ -27,31 +62,31 @@ export const CodeEditor: React.FC = () => {
     editorRef.current = editor;
     monacoRef.current = monaco;
 
-    // Define strict CODEPILOT dark theme — ZERO purple, violet, indigo, or neon blue
+    // Define refined monochrome-charcoal Monaco dark theme matching landing page
     monaco.editor.defineTheme('codepilot-dark', {
       base: 'vs-dark',
       inherit: true,
       rules: [
-        { token: '', foreground: 'F3F4F6', background: '121212' },
-        { token: 'comment', foreground: '6B7280', fontStyle: 'italic' },
-        { token: 'keyword', foreground: 'F59E0B', fontStyle: 'bold' },
-        { token: 'string', foreground: '10B981' },
-        { token: 'number', foreground: 'D1D5DB' },
+        { token: '', foreground: 'F2F2F2', background: '080808' },
+        { token: 'comment', foreground: '707070', fontStyle: 'italic' },
+        { token: 'keyword', foreground: 'E4E4E7', fontStyle: 'bold' },
+        { token: 'string', foreground: 'A7F3D0' },
+        { token: 'number', foreground: 'D4D4D8' },
         { token: 'type', foreground: 'E5E7EB' },
-        { token: 'identifier', foreground: 'F3F4F6' },
-        { token: 'delimiter', foreground: '9CA3AF' },
-        { token: 'operator', foreground: 'F59E0B' },
+        { token: 'identifier', foreground: 'F2F2F2' },
+        { token: 'delimiter', foreground: 'A0A0A0' },
+        { token: 'operator', foreground: 'D4D4D8' },
       ],
       colors: {
-        'editor.background': '#121212',
-        'editor.foreground': '#F3F4F6',
-        'editorLineNumber.foreground': '#4B5563',
-        'editorLineNumber.activeForeground': '#F3F4F6',
-        'editorCursor.foreground': '#10B981',
-        'editor.lineHighlightBackground': '#181B20',
-        'editor.selectionBackground': '#10B98133',
-        'editorIndentGuide.background': '#262A33',
-        'editorGutter.background': '#121212',
+        'editor.background': '#080808',
+        'editor.foreground': '#F2F2F2',
+        'editorLineNumber.foreground': '#52525B',
+        'editorLineNumber.activeForeground': '#F2F2F2',
+        'editorCursor.foreground': '#F2F2F2',
+        'editor.lineHighlightBackground': '#121215',
+        'editor.selectionBackground': '#FFFFFF22',
+        'editorIndentGuide.background': '#1E1E24',
+        'editorGutter.background': '#080808',
       },
     });
     monaco.editor.setTheme('codepilot-dark');
@@ -139,24 +174,80 @@ export const CodeEditor: React.FC = () => {
 
   const bannerColors =
     focusBanner?.severity === 'error'
-      ? 'border-[#EF4444]/60 bg-[#EF4444]/15 text-[#EF4444]'
+      ? 'border-[#EF4444]/40 bg-[#EF4444]/[0.08] text-[#EF4444]'
       : focusBanner?.severity === 'running'
-      ? 'border-[#10B981]/60 bg-[#10B981]/15 text-[#10B981]'
-      : 'border-[#F59E0B]/60 bg-[#F59E0B]/15 text-[#F59E0B]';
+      ? 'border-[#10B981]/40 bg-[#10B981]/[0.08] text-[#10B981]'
+      : 'border-[#F59E0B]/40 bg-[#F59E0B]/[0.08] text-[#F59E0B]';
 
   return (
-    <div className="flex flex-1 flex-col min-h-0 bg-[#121212]">
-      {/* File tab header */}
-      <div className="flex items-center justify-between border-b border-[#262A33] bg-[#181B20] px-3 py-1.5 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="font-mono font-medium text-[#F3F4F6]">{activeFile?.filename}</span>
-          <span className="rounded bg-[#0F1115] px-1.5 py-0.5 font-mono text-[10px] text-[#9CA3AF] border border-[#262A33]">
-            rev: {activeFile?.revisionId.slice(-10)}
-          </span>
+    <div className="flex flex-1 flex-col min-h-0 bg-[#080808]">
+      {/* Horizontal Open-Files Tab Bar + Format Action */}
+      <div className="flex items-stretch justify-between border-b border-white/[0.09] bg-[#101010]/90 backdrop-blur-md text-xs select-none">
+        <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+          {files.map((file) => {
+            const isActive = file.id === activeFile?.id;
+            return (
+              <div
+                key={file.id}
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => selectFile(file.id)}
+                title={file.filename}
+                className={`group flex shrink-0 cursor-pointer items-center gap-1.5 border-r border-white/[0.07] border-t-2 px-3.5 py-2 font-mono text-xs transition-colors ${
+                  isActive
+                    ? 'border-t-white/75 bg-[#080808] text-[#F2F2F2] font-medium'
+                    : 'border-t-transparent bg-transparent text-[#707070] hover:bg-white/[0.03] hover:text-[#F2F2F2]'
+                }`}
+              >
+                <FileCode className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-[#F2F2F2]' : 'text-[#707070] group-hover:text-[#A0A0A0]'}`} />
+                <span className="max-w-[160px] truncate">{file.filename}</span>
+                {file.dirty && (
+                  <span className="text-[10px] leading-none text-[#F59E0B]" title="Unsaved changes">
+                    ●
+                  </span>
+                )}
+                {files.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteFile(file.id);
+                    }}
+                    title={`Close ${file.filename}`}
+                    className={`ml-0.5 rounded p-0.5 transition-colors ${
+                      isActive
+                        ? 'text-[#A0A0A0] hover:bg-white/[0.08] hover:text-[#EF4444]'
+                        : 'text-[#707070] opacity-0 group-hover:opacity-100 hover:bg-white/[0.08] hover:text-[#EF4444]'
+                    }`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
-        <span className="text-[11px] text-[#9CA3AF]">
-          {langSpec?.display_name || activeFile?.languageId} · {activeFile?.content.split('\n').length || 0} lines
-        </span>
+
+        {/* Right: Metadata + Compact Format Button */}
+        <div className="flex shrink-0 items-center gap-2.5 border-l border-white/[0.09] bg-[#101010]/90 px-3 py-1">
+          <span className="hidden lg:inline text-[11px] text-[#707070] font-mono">
+            {langSpec?.display_name || activeFile?.languageId} · {activeFile?.content.split('\n').length || 0}L
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleFormat()}
+            disabled={!activeFile || isFormatting}
+            title="Format active file"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 text-[11px] font-medium text-[#A0A0A0] transition-colors hover:border-white/25 hover:bg-white/[0.06] hover:text-[#F2F2F2] disabled:opacity-50"
+          >
+            {isFormatting ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <AlignLeft className="h-3 w-3" />
+            )}
+            <span>Format</span>
+          </button>
+        </div>
       </div>
 
       {/* Flowchart Jump-to-Code Focus Banner */}

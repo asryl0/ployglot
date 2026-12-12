@@ -287,3 +287,48 @@ export interface FlowchartGenerateResponse {
   edges: FlowchartEdgeData[];
   summary: string;
 }
+
+export type QuotaStatus = 'healthy' | 'warning' | 'exhausted';
+
+export interface QuotaMetric {
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  status: QuotaStatus;
+}
+
+export interface EntitlementsResponse {
+  plan: 'free' | 'pro';
+  subject_type: 'user' | 'guest';
+  resets_at_utc: string;
+  limits: {
+    max_active_files: number;
+    max_file_size_bytes: number;
+    ai_debug_daily: number;
+    executions_daily: number;
+    flowcharts_daily: number | null;
+    burst_rpm: number;
+  };
+  quotas: {
+    active_files: QuotaMetric;
+    ai_debug_daily: QuotaMetric;
+    executions_daily: QuotaMetric;
+    flowcharts_daily: QuotaMetric;
+  };
+}
+
+export interface QuotaExceededDetail {
+  error: 'QUOTA_EXCEEDED' | 'FILE_SIZE_LIMIT_EXCEEDED' | 'BURST_RATE_LIMITED' | 'PLAN_OVERVIEW';
+  resource?: string;
+  plan: 'free' | 'pro';
+  used?: number;
+  limit?: number | null;
+  remaining_slots?: number;
+  requested?: number;
+  size_bytes?: number;
+  limit_bytes?: number;
+  retry_after_sec?: number;
+  resets_at_utc?: string;
+  upgrade_required?: boolean;
+  message: string;
+}

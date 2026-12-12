@@ -11,7 +11,24 @@ from pathlib import Path
 MAX_ROWS_PER_STATEMENT = 500
 MAX_STATEMENTS = 100
 
-FORBIDDEN_PRAGMAS = re.compile(r"\b(ATTACH\s+DATABASE|LOAD_EXTENSION)\b", re.IGNORECASE)
+FORBIDDEN_PRAGMAS = re.compile(r"\b(ATTACH|LOAD_EXTENSION)\b", re.IGNORECASE)
+
+
+def _sqlite_authorizer(
+    action_code: int,
+    arg1: str | None,
+    arg2: str | None,
+    db_name: str | None,
+    trigger_name: str | None,
+) -> int:
+    if action_code in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+        return sqlite3.SQLITE_DENY
+    if action_code == sqlite3.SQLITE_FUNCTION and (
+        (arg1 and str(arg1).lower() == "load_extension")
+        or (arg2 and str(arg2).lower() == "load_extension")
+    ):
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
 
 
 def split_sql_statements(sql_text: str) -> list[str]:
@@ -79,6 +96,7 @@ def main() -> int:
         return 1
 
     conn = sqlite3.connect(str(db_file))
+    conn.set_authorizer(_sqlite_authorizer)
     conn.execute("PRAGMA foreign_keys = ON;")
 
     # Protect against runaway recursive CTEs via progress handler

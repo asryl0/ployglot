@@ -1,0 +1,35 @@
+services:
+  sandbox-image:
+    build:
+      context: ..
+      dockerfile: sandbox/Dockerfile.sandbox
+    image: codepilot-sandbox:latest
+    command: ["true"]
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      CODEPILOT_ENV: production
+      CODEPILOT_SANDBOX_MODE: docker
+      CODEPILOT_MAX_CONCURRENT_JOBS: "4"
+      CODEPILOT_RATE_LIMIT_PER_MIN: "120"
+    volumes:
+      - codepilot_db:/app/backend/data
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  codepilot_db:

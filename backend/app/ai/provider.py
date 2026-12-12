@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Optional
 
 import httpx
 
 from app.config import settings
 from app.logging_config import audit_log
+
+
+def _scrub_secrets(text: str) -> str:
+    """Remove any configured API keys from error/log strings."""
+    cleaned = text
+    for secret in (settings.gemini_api_key, settings.openai_api_key):
+        if secret:
+            cleaned = cleaned.replace(secret, "[REDACTED]")
+    cleaned = re.sub(r"([?&]key=)[^&\s'\"]+", r"\1[REDACTED]", cleaned, flags=re.IGNORECASE)
+    return cleaned
 
 
 def is_external_ai_configured() -> bool:
@@ -42,17 +53,27 @@ async def call_llm_json(system_prompt: str, user_prompt: str) -> tuple[Optional[
         if provider.startswith("gemini:") and settings.gemini_api_key:
             url = (
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{settings.gemini_model}:generateContent?key={settings.gemini_api_key}"
+                f"{settings.gemini_model}:generateContent"
             )
+            headers = {
+                "x-goog-api-key": settings.gemini_api_key,
+                "Content-Type": "application/json",
+            }
             payload = {
                 "contents": [{"role": "user", "parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}],
                 "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
             }
             async with httpx.AsyncClient(timeout=25.0) as client:
-                resp = await client.post(url, json=payload)
+                resp = await client.post(url, headers=headers, json=payload)
                 resp.raise_for_status()
                 body = resp.json()
-                text = body["candidates"][0]["content"]["parts"][0]["text"]
+                parts = body["candidates"][0]["content"]["parts"]
+                text = next(
+                    (p["text"] for p in parts if isinstance(p, dict) and not p.get("thought") and "text" in p),
+                    parts[0]["text"],
+                ).strip()
+                if text.startswith("```"):
+                    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
                 return json.loads(text), provider, None
 
         if provider.startswith("openai:") and settings.openai_api_key:
@@ -75,7 +96,8 @@ async def call_llm_json(system_prompt: str, user_prompt: str) -> tuple[Optional[
                 return json.loads(text), provider, None
 
     except Exception as exc:
-        audit_log("ai_provider_error", provider=provider, error=str(exc))
-        return None, "deterministic-evidence-analyzer", f"External AI provider '{provider}' failed ({exc}); fell back to deterministic analyzer."
+        safe_err = _scrub_secrets(str(exc))
+        audit_log("ai_provider_error", provider=provider, error=safe_err)
+        return None, "deterministic-evidence-analyzer", f"External AI provider '{provider}' failed ({safe_err}); fell back to deterministic analyzer."
 
     return None, "deterministic-evidence-analyzer", None

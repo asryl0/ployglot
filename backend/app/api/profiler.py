@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from app.auth.security import AuthenticatedUser, require_current_user
 from app.profiler.service import compare_performance, profile_code
 
 router = APIRouter(prefix="/api/profiler", tags=["profiler"])
@@ -28,7 +29,10 @@ class ProfileCompareRequest(BaseModel):
 
 
 @router.post("/run")
-async def run_profile(req: ProfileRequest) -> dict:
+async def run_profile(
+    req: ProfileRequest,
+    _: AuthenticatedUser = Depends(require_current_user),
+) -> dict:
     return await profile_code(
         language_id=req.language_id,
         source_code=req.source_code,
@@ -40,7 +44,10 @@ async def run_profile(req: ProfileRequest) -> dict:
 
 
 @router.post("/compare")
-async def run_profile_compare(req: ProfileCompareRequest) -> dict:
+async def run_profile_compare(
+    req: ProfileCompareRequest,
+    _: AuthenticatedUser = Depends(require_current_user),
+) -> dict:
     return await compare_performance(
         language_id=req.language_id,
         original_source=req.original_source,
